@@ -374,7 +374,7 @@ async function main(): Promise<void> {
   const totalTasks = periods.length * marketplaceIds.length * asins.length;
   const estDuration = (totalTasks * args.delayMs / 1000 / 60 / 60).toFixed(1);
   console.log(`  Total calls:   ${totalTasks.toLocaleString()} (= ${periods.length} periods × ${marketplaceIds.length} markets × ${asins.length} ASINs)`);
-  console.log(`  Est. duration: ~${estDuration} hours wall-clock at ${args.delayMs}ms/call`);
+  console.log(`  Est. duration: ~${estDuration} hours wall-clock (createReport starts spaced >= ${args.delayMs}ms; each report's poll/download time counts toward that gap)`);
   console.log('');
 
   if (args.dryRun) {
