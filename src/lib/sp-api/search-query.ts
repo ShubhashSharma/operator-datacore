@@ -52,6 +52,22 @@ export type SqpPeriodType = 'WEEK' | 'MONTH' | 'QUARTER';
 // comfortably under that.
 const SQP_MIN_DELAY_MS = 60_000;
 
+/**
+ * Elapsed-aware pacing: how long to sleep before the NEXT createReport so that
+ * consecutive createReport starts are at least `floorMs` apart. Each task
+ * already spends ~40-60s generating, polling and downloading its report, and
+ * that time counts toward the spacing, so we only sleep the remainder. This
+ * keeps us under Amazon's ~1 req/45s createReport limit without adding a full
+ * fixed delay ON TOP of every report's generation time (the old behaviour,
+ * which roughly doubled wall-clock and pushed long sweeps past the 6h CI cap).
+ * Returns 0 for the first task (lastStartMs <= 0) or when the floor has already
+ * elapsed during the previous task.
+ */
+export function remainingSpacingMs(lastStartMs: number, nowMs: number, floorMs: number): number {
+  if (lastStartMs <= 0) return 0;
+  return Math.max(0, floorMs - (nowMs - lastStartMs));
+}
+
 interface SearchQueryAsinRow {
   asin?: string;
   startDate?: string;
@@ -469,8 +485,19 @@ export async function backfillSqp(opts: BackfillSqpOptions): Promise<{
     return rowsUpserted;
   };
 
+  // Timestamp of the last task's start (≈ its createReport). Used to space
+  // createReport starts >= effectiveDelay apart, counting each report's own
+  // poll/download time toward the gap. See remainingSpacingMs.
+  let lastTaskStartAt = 0;
+
   for (const t of tasks) {
     const period = periods.find((p) => p.start.toISOString().slice(0, 10) === t.periodStartIso)!;
+
+    const wait = remainingSpacingMs(lastTaskStartAt, Date.now(), effectiveDelay);
+    if (wait > 0) {
+      activePg = await sleepWithKeepalive(wait, activePg);
+    }
+    lastTaskStartAt = Date.now();
 
     let rowsUpserted = 0;
     try {
@@ -493,10 +520,8 @@ export async function backfillSqp(opts: BackfillSqpOptions): Promise<{
       done,
       total: tasks.length,
     });
-
-    if (done < tasks.length) {
-      activePg = await sleepWithKeepalive(effectiveDelay, activePg);
-    }
+    // Pacing happens BEFORE each task now (see remainingSpacingMs), so nothing
+    // to sleep here.
   }
 
   // One end-of-run retry pass for tasks that errored (usually a transient Amazon
@@ -507,7 +532,11 @@ export async function backfillSqp(opts: BackfillSqpOptions): Promise<{
     console.warn(`[sqp] retrying ${failures.length} failed task(s) once...`);
     for (const t of [...failures]) {
       const period = periods.find((p) => p.start.toISOString().slice(0, 10) === t.periodStartIso)!;
-      activePg = await sleepWithKeepalive(effectiveDelay, activePg);
+      const wait = remainingSpacingMs(lastTaskStartAt, Date.now(), effectiveDelay);
+      if (wait > 0) {
+        activePg = await sleepWithKeepalive(wait, activePg);
+      }
+      lastTaskStartAt = Date.now();
       try {
         await runTask(t, period);
       } catch (err) {

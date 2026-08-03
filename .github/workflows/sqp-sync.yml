@@ -43,7 +43,7 @@ on:
         options: [WEEK, MONTH]
         default: WEEK
       count:
-        description: "Trailing periods to sweep (weeks or months). Blank = 3 for WEEK, 2 for MONTH."
+        description: "Trailing periods to sweep (weeks or months). Blank = 2 for WEEK, 2 for MONTH."
         type: string
         default: ""
       top_n:
@@ -63,9 +63,14 @@ permissions:
 jobs:
   sqp:
     runs-on: ubuntu-latest
-    # Worst case is a first WEEK run with no history: top-75 x 3 weeks = 225
-    # calls x 60s ~= 3.75h for one region. Steady state (skip-existing, one new
-    # period) is ~75 calls ~= 75 min. 330 leaves headroom under the 6h ceiling.
+    # Pacing is now elapsed-aware (remainingSpacingMs): each report's ~40-60s
+    # poll/download counts toward the 60s createReport spacing, so a call costs
+    # ~60s wall-clock, not ~104s (poll + a full 60s sleep on top). Worst case is
+    # a cold WEEK run with no history: top-75 x 2 weeks aligned = 3 periods x 75
+    # = 225 calls x 60s ~= 3.75h for one region, comfortably under 330 min.
+    # Steady state (skip-existing, one new period) is ~75 calls ~= 75 min.
+    # (Before this fix a 4-period x 75 = 300-call sweep took ~8.7h and blew the
+    # 6h CI cap every run, which is what let the backlog snowball.)
     timeout-minutes: 330
     strategy:
       fail-fast: false
@@ -146,7 +151,11 @@ jobs:
           if [ "$PT" = "MONTH" ]; then
             COUNT_FLAG="--months"; [ -z "$CNT" ] && CNT="2"
           else
-            COUNT_FLAG="--weeks";  [ -z "$CNT" ] && CNT="3"
+            # 2 trailing weeks (aligns to 3 periods) keeps the scheduled sweep
+            # well under the 6h cap while still re-pulling recently-published
+            # weeks for attribution ripening. Widen via the count input for a
+            # deliberate deeper backfill.
+            COUNT_FLAG="--weeks";  [ -z "$CNT" ] && CNT="2"
           fi
           [ -z "$TOPN" ] && TOPN="75"
 
