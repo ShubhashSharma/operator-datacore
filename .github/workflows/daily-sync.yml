@@ -392,20 +392,28 @@ jobs:
           # wide safety margin against missed days.
           npm run ingest-settlements -- --days 30
 
-      # Removed 2026-06-18 (PR triggered by project review).
-      # Previously: "Pull Settlements (NA)" — a redundant belt-and-braces ingest
-      # that failed 100% of runs with HTTP 403 from Amazon ("The marketplaces
-      # you provided are not valid for region"). Diagnosis found that the EU
-      # step above is already retrieving the full multi-region settlement set:
-      # Amazon's listReports endpoint is region-loose for this account, and
-      # the EU step's call returns settlements for US/CA/MX/BR alongside
-      # UK/DE/FR/IT/ES (confirmed via `raw.sp_api_report.marketplace_ids` over
-      # 2026-06-11 → 2026-06-17 — 8 marketplaces including ATVPDKIKX0DER all
-      # landing via the EU step alone). The NA step added zero data and one
-      # failed `meta.sync_run` row per workflow run. If a true region-isolated
-      # NA settlement ingest is wanted later as resilience, it needs a separate
-      # NA-issued LWA refresh token provisioned via Seller Central — track
-      # that as its own project rather than reviving this step.
+      # Restored 2026-08-04. History: removed 2026-06-18 (#81) as redundant,
+      # because at the time Amazon's listReports was REGION-LOOSE for this
+      # account — the EU step's call returned US/CA/MX settlements too
+      # (confirmed via raw.sp_api_report.marketplace_ids, 2026-06-11 → 06-17).
+      # But Amazon TIGHTENED region enforcement ~2026-06-30 (see the EU step's
+      # SP_API_MARKETPLACE_IDS note above); the EU call now returns EU
+      # marketplaces only, so US/CA/MX settlements silently stopped landing —
+      # brain.settlements for ATVPDKIKX0DER froze at the 2026-06-14 cycle.
+      # This NA leg uses the working SP_API_NA_REFRESH_TOKEN + NA marketplace
+      # pattern (identical to "Pull Orders (NA)" / "Financial Events (NA)"),
+      # which is why it no longer 403s the way the pre-#81 step did.
+      - name: Pull Settlements (NA)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SP_API_LWA_CLIENT_ID: ${{ secrets.SP_API_LWA_CLIENT_ID }}
+          SP_API_LWA_CLIENT_SECRET: ${{ secrets.SP_API_LWA_CLIENT_SECRET }}
+          SP_API_NA_REFRESH_TOKEN: ${{ secrets.SP_API_NA_REFRESH_TOKEN }}
+          SP_API_NA_MARKETPLACE_IDS: ${{ secrets.SP_API_NA_MARKETPLACE_IDS }}
+        run: npm run ingest-settlements -- --region na --days 30
 
       - name: Pull FBA storage fees (EU + NA, early/mid month)
         if: always()
