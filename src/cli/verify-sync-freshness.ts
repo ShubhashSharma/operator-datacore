@@ -19,6 +19,10 @@
 
 import { parseArgs } from 'node:util';
 import { getPgClient } from '../lib/supabase.js';
+import {
+  settlementMarketplaceStale,
+  type SettlementStaleVerdict,
+} from '../lib/settlement-freshness.js';
 
 interface FreshnessRow {
   object: string;
@@ -30,6 +34,45 @@ interface FreshnessRow {
   successes_last_7d: number;
   expected_max_hours_since_success: number | null;
   hours_since_last_success: string | null;  // pg returns numeric as string
+}
+
+interface SettlementMktQueryRow {
+  marketplace_id: string;
+  latest_end: string | null;
+  prior_end: string | null;
+  n: string; // count(*) comes back as string
+}
+
+/**
+ * Query the two most-recent settlement_end_dates per marketplace and apply the
+ * self-calibrating staleness rule. Returns one verdict per stale region.
+ */
+async function checkSettlementMarketplaces(
+  pg: Awaited<ReturnType<typeof getPgClient>>,
+): Promise<SettlementStaleVerdict[]> {
+  const { rows } = await pg.query<SettlementMktQueryRow>(`
+    SELECT marketplace_id,
+           (array_agg(settlement_end_date ORDER BY settlement_end_date DESC))[1]::text AS latest_end,
+           (array_agg(settlement_end_date ORDER BY settlement_end_date DESC))[2]::text AS prior_end,
+           count(*) AS n
+      FROM brain.settlements
+     GROUP BY marketplace_id
+  `);
+  const now = Date.now();
+  const verdicts: SettlementStaleVerdict[] = [];
+  for (const r of rows) {
+    const v = settlementMarketplaceStale(
+      {
+        marketplaceId: r.marketplace_id,
+        latestEndMs: r.latest_end ? Date.parse(r.latest_end) : null,
+        priorEndMs: r.prior_end ? Date.parse(r.prior_end) : null,
+        count: parseInt(r.n, 10),
+      },
+      now,
+    );
+    if (v) verdicts.push(v);
+  }
+  return verdicts;
 }
 
 async function main(): Promise<void> {
@@ -95,14 +138,27 @@ async function main(): Promise<void> {
       console.log('');
     }
 
-    if (stale.length > 0 && !dryRun) {
-      console.error(`FAIL: ${stale.length} sync object(s) over cadence. See above for details.`);
+    // Per-marketplace settlement recency. The object-level check above only
+    // sees the settlement SYNC RUN; this catches a single region going dark
+    // while the run keeps succeeding (see settlement-freshness.ts).
+    const staleMarkets = await checkSettlementMarketplaces(pg);
+    if (staleMarkets.length > 0) {
+      console.log(`STALE (settlements, per marketplace) — ${staleMarkets.length} region(s) overdue:`);
+      for (const v of staleMarkets) {
+        console.log(`  ✗ settlements ${v.code.padEnd(4)} (${v.marketplaceId})  ${v.daysSinceLatest}d since last settlement (cadence ~${v.priorGapDays}d, cap ${v.thresholdDays}d)`);
+      }
+      console.log('');
+    }
+
+    const failures = stale.length + staleMarkets.length;
+    if (failures > 0 && !dryRun) {
+      console.error(`FAIL: ${stale.length} sync object(s) over cadence, ${staleMarkets.length} settlement region(s) stale. See above for details.`);
       process.exit(1);
     }
-    if (stale.length > 0 && dryRun) {
-      console.log(`--dry-run set — would exit 1 (${stale.length} stale object(s)). Returning 0 anyway.`);
+    if (failures > 0 && dryRun) {
+      console.log(`--dry-run set — would exit 1 (${stale.length} stale object(s), ${staleMarkets.length} stale settlement region(s)). Returning 0 anyway.`);
     } else {
-      console.log('OK: all alertable sync objects are within cadence.');
+      console.log('OK: all alertable sync objects and settlement regions are within cadence.');
     }
   } finally {
     try { await pg.end(); } catch { /* */ }
