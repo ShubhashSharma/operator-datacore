@@ -1,0 +1,94 @@
+name: Ads Catch-up (EU history)
+
+# One-off / resuming backfill of EU Amazon Ads (SP + SD + SB) into
+# brain.ads_sp_daily / ads_sd_daily / ads_sb_daily, for the EU-continental
+# profiles (DE/FR/IT/ES) that daily-sync does not yet pull.
+#
+# WHY A SEPARATE WORKFLOW (not daily-sync):
+#   The Ads reporting API only retains ~65-95 days of advertised-product data,
+#   so this fills the reachable recent window in one push, then daily-sync
+#   keeps it current once ADS_API_EU_PROFILE_IDS is set as a repo Secret.
+#   Ingest is idempotent: every run re-issues the same --from/--to with
+#   --skip-existing, so it skips (profile,date) pairs already complete for ALL
+#   requested products and continues where the previous run stopped. A run
+#   caps at ~6h (GitHub), so several scheduled runs finish a multi-profile
+#   window; once full, further runs are cheap no-ops. Remove the schedule
+#   once the window is landed.
+#
+# RATE LIMIT: Amazon Ads createReport is per-LWA-app, shared with daily-sync's
+#   own EU/NA ads steps. The schedule below runs OVERNIGHT and finishes by
+#   ~12:00 UTC, a >2h buffer before the 15:00-UTC daily-sync ads step, so the
+#   two never contend. --concurrency 2 matches daily-sync.
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile_ids:
+        description: 'Comma-separated EU ads profile_ids (default: UK,DE,FR,IT,ES)'
+        type: string
+        default: '567327329024034,4317489429485304,2900362026644059,3453843904573778,1361071824787810'
+      from:
+        description: 'Start date YYYY-MM-DD (blank = 90 days ago)'
+        type: string
+        default: ''
+      to:
+        description: 'End date YYYY-MM-DD (blank = yesterday)'
+        type: string
+        default: ''
+      products:
+        description: 'Ad products to pull'
+        type: string
+        default: 'SP,SD,SB'
+  # Overnight resume: two runs that finish well before the 15:00-UTC daily-sync
+  # ads step. Each resumes via --skip-existing. Remove once the window is full.
+  schedule:
+    - cron: '0 0,6 * * *'
+
+permissions:
+  contents: read
+
+# Don't overlap ads catch-up runs with each other (they'd contend on the same
+# per-app createReport quota).
+concurrency:
+  group: ads-api-catchup-eu
+  cancel-in-progress: false
+
+jobs:
+  catchup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360   # under GitHub's 6h per-job cap
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: EU Ads catch-up
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ADS_API_CLIENT_ID: ${{ secrets.ADS_API_CLIENT_ID }}
+          ADS_API_CLIENT_SECRET: ${{ secrets.ADS_API_CLIENT_SECRET }}
+          ADS_API_REFRESH_TOKEN: ${{ secrets.ADS_API_REFRESH_TOKEN }}
+          ADS_API_EU_REFRESH_TOKEN: ${{ secrets.ADS_API_EU_REFRESH_TOKEN }}
+          ADS_API_REGION: ${{ secrets.ADS_API_REGION }}
+          ADS_API_ENDPOINT: ${{ secrets.ADS_API_ENDPOINT }}
+          # EU profiles come from the dispatch input (default UK,DE,FR,IT,ES),
+          # or the schedule uses the same default. Region-prefixed plural is the
+          # highest-precedence profile selector in getAdsApiRegionConfig.
+          ADS_API_EU_PROFILE_IDS: ${{ github.event.inputs.profile_ids || '567327329024034,4317489429485304,2900362026644059,3453843904573778,1361071824787810' }}
+        run: |
+          set -euo pipefail
+          FROM="${{ github.event.inputs.from }}"
+          TO="${{ github.event.inputs.to }}"
+          PRODUCTS="${{ github.event.inputs.products }}"
+          if [ -z "$FROM" ]; then FROM="$(date -u -d '90 days ago' +%F)"; fi
+          if [ -z "$TO" ]; then TO="$(date -u -d 'yesterday' +%F)"; fi
+          if [ -z "$PRODUCTS" ]; then PRODUCTS="SP,SD,SB"; fi
+          echo "EU Ads catch-up  profiles=${ADS_API_EU_PROFILE_IDS}  products=${PRODUCTS}  ${FROM} -> ${TO}  (--skip-existing)"
+          npm run ads-ingest -- --region EU --products "$PRODUCTS" \
+            --from "$FROM" --to "$TO" --skip-existing --concurrency 2
