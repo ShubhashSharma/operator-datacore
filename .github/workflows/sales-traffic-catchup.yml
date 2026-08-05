@@ -31,9 +31,9 @@ on:
         type: string
         required: true
       marketplaces:
-        description: 'Comma-separated short-codes or IDs (default: DE)'
+        description: 'Comma-separated short-codes or IDs (default: DE,FR)'
         type: string
-        default: 'DE'
+        default: 'DE,FR'
   # Unattended: two runs/day in quiet windows that miss the 15:00-UTC daily-sync
   # and the Sun-03:00-UTC restatement. A 350-min job finishes (~07:00→12:50 /
   # 20:00→01:50) long before the next fire, so runs never overlap each other or
@@ -84,20 +84,24 @@ jobs:
           FROM="${{ github.event.inputs.from }}"
           TO="${{ github.event.inputs.to }}"
           MKT="${{ github.event.inputs.marketplaces }}"
-          # PRIORITY PHASE (2026-07-29): DE H1 2025 (Jan-Jun 2025), needed for
-          # the annualised (year-on-year) change review. Coverage check: DE had
-          # Aug-Dec 2024 complete and Jul-2025-onward complete, but Feb-Jun 2025
-          # were entirely missing and Jan 2025 held only 5 days. Pointing every
-          # scheduled run at exactly this window converges all the scarce quota
-          # (1 report / 15 min, app-wide) on it, so ~181 days complete in ~4
-          # days instead of waiting for the oldest-first crawl to reach 2025.
-          # --skip-existing skips the days already present.
-          # NEXT PHASE once H1 2025 is landed: revert to the broader
-          # DE+FR-to-24-months window (git history has it) and, if prioritising
-          # the recent forecast window, merge the --newest-first change (PR #134).
-          if [ -z "$FROM" ]; then FROM="2025-01-01"; fi
-          if [ -z "$TO" ]; then TO="2025-06-30"; fi
-          if [ -z "$MKT" ]; then MKT="DE"; fi
-          echo "S&T catch-up ${MKT}  ${FROM} -> ${TO}  (--skip-existing; resumes each run)"
+          # Schedule-triggered runs carry no inputs — fall back to a DYNAMIC
+          # window: DE + FR, back to Amazon's retention edge (~25 months), to
+          # bring both to 24-month parity with UK/US. DE H1 2025 was completed
+          # under a temporary DE-only window (2026-07-29, for the annualised
+          # review); this reverts to the broader DE+FR plan now that it landed.
+          # DE is ~nearly complete, so --skip-existing skips it and the quota
+          # flows to FR. S&T is 1 report per (marketplace, day) at 1 report /
+          # 15 min, so DE+FR to 24 months is a multi-week grind at 2 runs/day;
+          # the no-data marker skips days before data existed so runs never
+          # re-loop. IT/ES stay excluded (materiality call); add via dispatch.
+          # REMOVE THIS SCHEDULE once DE+FR are fully landed (mirrors #123).
+          if [ -z "$FROM" ]; then FROM="$(date -u -d '25 months ago' +%F)"; fi
+          if [ -z "$TO" ]; then TO="$(date -u -d 'yesterday' +%F)"; fi
+          if [ -z "$MKT" ]; then MKT="DE,FR"; fi
+          echo "S&T catch-up ${MKT}  ${FROM} -> ${TO}  (--skip-existing --newest-first; resumes each run)"
+          # --newest-first: land the recent months (what forecasting reads)
+          # before the deep history. DE's recent months are already present,
+          # so --skip-existing skips them and the scarce quota flows to FR's
+          # recent window first, then trickles into the older history for both.
           npm run backfill -- --source amazon --report sales-traffic \
-            --region eu --marketplaces "$MKT" --from "$FROM" --to "$TO" --skip-existing
+            --region eu --marketplaces "$MKT" --from "$FROM" --to "$TO" --skip-existing --newest-first
