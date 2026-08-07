@@ -10,8 +10,16 @@
 // replacing the previous noisy per-step failures.
 //
 // Usage:
-//   npm run verify-sync-freshness                  # alert on stale rows
+//   npm run verify-sync-freshness                  # reap orphans, alert on stale rows
 //   npm run verify-sync-freshness -- --dry-run     # report-only, never exits 1
+//   npm run verify-sync-freshness -- --no-reap     # skip the orphan sweep
+//
+// Before reading the view it calls meta.reap_orphaned_sync_runs (migration
+// 0058), which closes sync_run rows abandoned at status='running' by a process
+// that died before its closing UPDATE. Without the sweep those orphans make an
+// object read as permanently "in progress", which is how SQP sat ~29 days
+// stale while looking busy rather than broken. --dry-run implies --no-reap:
+// a report-only invocation must not write.
 //
 // Output is JSON-ish stderr lines + a summary banner. Designed to be readable
 // in the GH Actions log without parsing.
@@ -79,12 +87,29 @@ async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       'dry-run': { type: 'boolean', default: false },
+      'no-reap': { type: 'boolean', default: false },
     },
   });
   const dryRun = !!values['dry-run'];
+  // --dry-run is a read-only contract, so it implies --no-reap.
+  const reap = !values['no-reap'] && !dryRun;
 
   const pg = await getPgClient();
   try {
+    if (reap) {
+      const { rows: reaped } = await pg.query<{ object: string; source: string | null; reaped: string }>(
+        'SELECT object, source, reaped::text FROM meta.reap_orphaned_sync_runs()',
+      );
+      if (reaped.length > 0) {
+        const total = reaped.reduce((n, r) => n + parseInt(r.reaped, 10), 0);
+        console.log(`Reaped ${total} orphaned 'running' sync_run row(s):`);
+        for (const r of reaped) {
+          console.log(`  · ${r.object.padEnd(38)} ${String(r.reaped).padStart(4)} row(s)`);
+        }
+        console.log('');
+      }
+    }
+
     const { rows } = await pg.query<FreshnessRow>(`
       SELECT object, source, last_success_at::text, last_run_started_at::text,
              last_run_status, failures_last_24h, successes_last_7d,
