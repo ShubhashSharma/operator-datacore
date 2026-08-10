@@ -1,5 +1,5 @@
 -- ============================================================================
--- 0058 — reap orphaned meta.sync_run rows stuck in 'running'
+-- 0063 — reap orphaned meta.sync_run rows stuck in 'running'
 --
 -- The problem (measured 2026-08-03, trailing 30 days):
 --     sales_traffic_report              53 rows stuck at status='running'
@@ -66,7 +66,7 @@ COMMENT ON FUNCTION meta.reap_orphaned_sync_runs(interval) IS
 SELECT * FROM meta.reap_orphaned_sync_runs(interval '24 hours');
 
 INSERT INTO meta.migration_history (filename)
-VALUES ('0058_reap_orphaned_sync_runs.sql')
+VALUES ('0063_reap_orphaned_sync_runs.sql')
 ON CONFLICT (filename) DO NOTHING;
 
 COMMIT;

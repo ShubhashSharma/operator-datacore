@@ -15,7 +15,7 @@
 //   npm run verify-sync-freshness -- --no-reap     # skip the orphan sweep
 //
 // Before reading the view it calls meta.reap_orphaned_sync_runs (migration
-// 0058), which closes sync_run rows abandoned at status='running' by a process
+// 0063), which closes sync_run rows abandoned at status='running' by a process
 // that died before its closing UPDATE. Without the sweep those orphans make an
 // object read as permanently "in progress", which is how SQP sat ~29 days
 // stale while looking busy rather than broken. --dry-run implies --no-reap:
