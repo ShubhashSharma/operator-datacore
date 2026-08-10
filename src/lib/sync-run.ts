@@ -110,6 +110,93 @@ export async function withSyncRun<T>(
   }
 }
 
+// ============================================================================
+// withSyncRuns — the multi-object sibling of withSyncRun.
+//
+// Why this exists: withSyncRun assumes one CLI run == one meta.sync_run row,
+// which holds for every ingest except ads-ingest. That one invocation fills
+// three separate lake tables (ads_sp_daily / ads_sd_daily / ads_sb_daily) in
+// a single pass, and --products can request any subset. One row per product
+// keeps the freshness gate honest: run "--products SP" and only SP reports
+// fresh, which is the truth.
+//
+// Why it takes a pg *getter* rather than a client: ads-ingest runs a keepalive
+// heartbeat that swaps its pg client when Supabase's pooler evicts an idle
+// connection (a profile-date takes ~9 min, most of it idle while polling
+// Amazon). withSyncRun captures `pg` at call time, so its closing UPDATE would
+// fire on the dead client. Reading the client fresh at each query dodges that.
+// ============================================================================
+
+export type PgClientSource = PgClient | (() => PgClient);
+
+function resolvePg(src: PgClientSource): PgClient {
+  return typeof src === 'function' ? src() : src;
+}
+
+export async function withSyncRuns<T>(
+  pgSource: PgClientSource,
+  objects: string[],
+  params: Omit<WithSyncRunParams, 'object'>,
+  fn: (handles: Map<string, SyncRunHandle>) => Promise<T>,
+): Promise<T> {
+  if (objects.length === 0) {
+    throw new Error('withSyncRuns: objects must not be empty');
+  }
+
+  const state = new Map<string, { syncRunId: string; rowsFetched: number | null; rowsUpserted: number | null; status: SyncRunStatus }>();
+  const handles = new Map<string, SyncRunHandle>();
+
+  for (const object of objects) {
+    const { rows } = await resolvePg(pgSource).query<{ sync_run_id: string }>(
+      `INSERT INTO meta.sync_run (connection_id, source, object, mode, window_start, window_end)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING sync_run_id`,
+      [
+        params.connectionId,
+        params.source,
+        object,
+        params.mode,
+        toIsoOrNull(params.windowStart),
+        toIsoOrNull(params.windowEnd),
+      ],
+    );
+    const syncRunId = rows[0]!.sync_run_id;
+    state.set(object, { syncRunId, rowsFetched: null, rowsUpserted: null, status: 'success' });
+    handles.set(object, {
+      syncRunId,
+      setRowsFetched(n) { state.get(object)!.rowsFetched = n; },
+      setRowsUpserted(n) { state.get(object)!.rowsUpserted = n; },
+      setStatus(s) { state.get(object)!.status = s; },
+    });
+  }
+
+  try {
+    const result = await fn(handles);
+    for (const [, s] of state) {
+      await resolvePg(pgSource).query(
+        `UPDATE meta.sync_run
+           SET finished_at = NOW(), status = $2, rows_fetched = $3, rows_upserted = $4
+         WHERE sync_run_id = $1`,
+        [s.syncRunId, s.status, s.rowsFetched, s.rowsUpserted],
+      );
+    }
+    return result;
+  } catch (err) {
+    // One throw fails every object: the products share a single pass, so if
+    // the pass died we cannot claim any of them completed.
+    const message = err instanceof Error ? err.message : String(err);
+    for (const [, s] of state) {
+      await resolvePg(pgSource).query(
+        `UPDATE meta.sync_run
+           SET finished_at = NOW(), status = 'failed', error_message = $2
+         WHERE sync_run_id = $1`,
+        [s.syncRunId, message],
+      );
+    }
+    throw err;
+  }
+}
+
 function toIsoOrNull(v: Date | string | null | undefined): string | null {
   if (v === null || v === undefined) return null;
   if (typeof v === 'string') return v;
