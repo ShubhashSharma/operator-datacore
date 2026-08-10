@@ -53,6 +53,7 @@ import {
   type AdsApiRegion,
 } from '../lib/env.js';
 import { getPgClient } from '../lib/supabase.js';
+import { withSyncRuns } from '../lib/sync-run.js';
 import type { Client as PgClient } from 'pg';
 import { AdsApiClient } from '../lib/ads-api/client.js';
 import { getProfiles, type AdsProfile } from '../lib/ads-api/profiles.js';
@@ -77,6 +78,12 @@ interface ProfileDateFailure {
 }
 
 type ProfileDateOutcome = ProfileDateSuccess | ProfileDateFailure;
+
+const SYNC_OBJECT_BY_PRODUCT: Record<AdProductKey, string> = {
+  SP: 'ads_sp_report',
+  SD: 'ads_sd_report',
+  SB: 'ads_sb_report',
+};
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -175,120 +182,175 @@ async function main(): Promise<void> {
   }, KEEPALIVE_INTERVAL_MS);
 
   try {
+    // Register the connection, same self-registering upsert every other ingest
+    // CLI does (see inventory-snapshot.ts). ads-ingest was the only one that
+    // skipped it, which is why meta.connection had no amazon_ads row and the
+    // ads pipeline sat outside the freshness gate entirely.
+    //
+    // marketplace_ids comes from the profiles themselves: /v2/profiles returns
+    // accountInfo.marketplaceStringId per profile, so the region's real
+    // marketplaces are known rather than assumed.
+    const marketplaceIds = [
+      ...new Set(matchedProfiles.map((p) => p.accountInfo.marketplaceStringId)),
+    ];
+    const connectionLabel = `ads-${config.region.toLowerCase()}`;
+    const { rows: connRows } = await activePg.query<{ connection_id: string }>(
+      `INSERT INTO meta.connection (source, label, region, marketplace_ids, status)
+       VALUES ('amazon_ads', $1, $2, $3, 'active')
+       ON CONFLICT (source, label) DO UPDATE
+         SET region = EXCLUDED.region, marketplace_ids = EXCLUDED.marketplace_ids,
+             last_health_check_at = NOW(), last_health_check_ok = TRUE,
+             updated_at = NOW()
+       RETURNING connection_id`,
+      [connectionLabel, config.region.toLowerCase(), marketplaceIds],
+    );
+    const connectionId = connRows[0]!.connection_id;
+    console.log(`  Connection:    ${connectionLabel} (${marketplaceIds.join(', ')})`);
+    console.log('');
+
     const startedAt = Date.now();
     const totals: Record<AdProductKey, number> = { SP: 0, SD: 0, SB: 0 };
     const failures: ProfileDateFailure[] = [];
     let successCount = 0;
     let skippedCount = 0;
 
-    // For --skip-existing, build a set of (profile_id, date) pairs where ALL
-    // requested products already have rows in the lake. Pairs that are only
-    // partially present (e.g. SP filled, SD missing from an earlier failed
-    // run) stay on the worklist — the upsert below is idempotent for the
-    // already-present product, so re-running them is wasteful but not wrong.
-    const completedPairs = skipExisting
-      ? await loadCompletedPairs(
-          activePg,
-          matchedProfiles.map((p) => String(p.profileId)),
-          dates[0]!,
-          dates[dates.length - 1]!,
-          products,
-        )
-      : new Set<string>();
-    if (skipExisting) {
-      console.log(`  Skip set:      ${completedPairs.size} (profile, date) pairs already complete for all requested products`);
-      console.log('');
-    }
-
-    // For each date, batch profiles into groups of `concurrency` and run
-    // each batch in parallel. Within each batched profile, SP + SD still
-    // run in parallel — effective concurrent reports per batch is 2 × N.
+    // One meta.sync_run row per requested ad product. ads-ingest is the only
+    // ingest that fills three lake tables in one pass, and --products can ask
+    // for a subset, so per-product rows keep the freshness gate truthful.
     //
-    // ingestProfileDate never throws — failures are returned as outcomes
-    // so one profile's failure doesn't take down the rest of the batch.
-    // A failure summary is printed at end and exit code reflects whether
-    // any profile-dates failed.
-    for (const date of dates) {
-      const profilesToRun = matchedProfiles.filter(
-        (p) => !completedPairs.has(`${p.profileId}|${date}`),
-      );
-      const skippedThisDate = matchedProfiles.length - profilesToRun.length;
-      if (skippedThisDate > 0) {
-        skippedCount += skippedThisDate;
+    // The pg getter (not activePg directly) matters: the keepalive can swap the
+    // client mid-run, and the closing UPDATE lands minutes after the opening
+    // INSERT.
+    await withSyncRuns(
+      () => activePg,
+      products.map((p) => SYNC_OBJECT_BY_PRODUCT[p]),
+      {
+        connectionId,
+        source: 'amazon_ads',
+        mode: dates.length > 1 ? 'backfill' : 'incremental',
+        windowStart: dates[0]!,
+        windowEnd: dates[dates.length - 1]!,
+      },
+      async (handles) => {
+      // For --skip-existing, build a set of (profile_id, date) pairs where ALL
+      // requested products already have rows in the lake. Pairs that are only
+      // partially present (e.g. SP filled, SD missing from an earlier failed
+      // run) stay on the worklist — the upsert below is idempotent for the
+      // already-present product, so re-running them is wasteful but not wrong.
+      const completedPairs = skipExisting
+        ? await loadCompletedPairs(
+            activePg,
+            matchedProfiles.map((p) => String(p.profileId)),
+            dates[0]!,
+            dates[dates.length - 1]!,
+            products,
+          )
+        : new Set<string>();
+      if (skipExisting) {
+        console.log(`  Skip set:      ${completedPairs.size} (profile, date) pairs already complete for all requested products`);
+        console.log('');
       }
-      if (profilesToRun.length === 0) {
-        // Every profile is already complete for this date — quietly skip.
-        continue;
-      }
 
-      console.log(`Date ${date}${skippedThisDate > 0 ? ` (${skippedThisDate} profile${skippedThisDate === 1 ? '' : 's'} skipped — already complete)` : ''}:`);
-
-      for (let i = 0; i < profilesToRun.length; i += concurrency) {
-        const batch = profilesToRun.slice(i, i + concurrency);
-        const batchLabel = profilesToRun.length > concurrency
-          ? `  batch ${Math.floor(i / concurrency) + 1}/${Math.ceil(profilesToRun.length / concurrency)}: ${batch.length} profile${batch.length === 1 ? '' : 's'} in parallel`
-          : null;
-        if (batchLabel) console.log(batchLabel);
-
-        const outcomes = await Promise.all(
-          batch.map((profile) =>
-            ingestProfileDate({
-              profile,
-              date,
-              env,
-              config,
-              products,
-              pg: activePg,
-            }),
-          ),
+      // For each date, batch profiles into groups of `concurrency` and run
+      // each batch in parallel. Within each batched profile, SP + SD still
+      // run in parallel — effective concurrent reports per batch is 2 × N.
+      //
+      // ingestProfileDate never throws — failures are returned as outcomes
+      // so one profile's failure doesn't take down the rest of the batch.
+      // A failure summary is printed at end and exit code reflects whether
+      // any profile-dates failed.
+      for (const date of dates) {
+        const profilesToRun = matchedProfiles.filter(
+          (p) => !completedPairs.has(`${p.profileId}|${date}`),
         );
+        const skippedThisDate = matchedProfiles.length - profilesToRun.length;
+        if (skippedThisDate > 0) {
+          skippedCount += skippedThisDate;
+        }
+        if (profilesToRun.length === 0) {
+          // Every profile is already complete for this date — quietly skip.
+          continue;
+        }
 
-        for (const outcome of outcomes) {
-          const profileLabel = `${outcome.profile.profileId} — ${outcome.profile.accountInfo.name} (${outcome.profile.countryCode})`;
-          if (outcome.ok) {
-            console.log(`  Profile ${profileLabel}:`);
-            successCount += 1;
-            for (const product of products) {
-              const r = outcome.byProduct[product];
-              if (r) {
-                console.log(`    [${product}] ${r.rows} row(s) upserted (reportId ${r.reportId})`);
-                totals[product] += r.rows;
+        console.log(`Date ${date}${skippedThisDate > 0 ? ` (${skippedThisDate} profile${skippedThisDate === 1 ? '' : 's'} skipped — already complete)` : ''}:`);
+
+        for (let i = 0; i < profilesToRun.length; i += concurrency) {
+          const batch = profilesToRun.slice(i, i + concurrency);
+          const batchLabel = profilesToRun.length > concurrency
+            ? `  batch ${Math.floor(i / concurrency) + 1}/${Math.ceil(profilesToRun.length / concurrency)}: ${batch.length} profile${batch.length === 1 ? '' : 's'} in parallel`
+            : null;
+          if (batchLabel) console.log(batchLabel);
+
+          const outcomes = await Promise.all(
+            batch.map((profile) =>
+              ingestProfileDate({
+                profile,
+                date,
+                env,
+                config,
+                products,
+                pg: activePg,
+              }),
+            ),
+          );
+
+          for (const outcome of outcomes) {
+            const profileLabel = `${outcome.profile.profileId} — ${outcome.profile.accountInfo.name} (${outcome.profile.countryCode})`;
+            if (outcome.ok) {
+              console.log(`  Profile ${profileLabel}:`);
+              successCount += 1;
+              for (const product of products) {
+                const r = outcome.byProduct[product];
+                if (r) {
+                  console.log(`    [${product}] ${r.rows} row(s) upserted (reportId ${r.reportId})`);
+                  totals[product] += r.rows;
+                }
               }
+            } else {
+              console.error(`  Profile ${profileLabel}: FAILED — ${outcome.error.message.split('\n')[0]}`);
+              failures.push(outcome);
             }
-          } else {
-            console.error(`  Profile ${profileLabel}: FAILED — ${outcome.error.message.split('\n')[0]}`);
-            failures.push(outcome);
           }
         }
+        console.log('');
       }
-      console.log('');
-    }
 
-    const durationSec = ((Date.now() - startedAt) / 1000).toFixed(1);
-    console.log(
-      `Done in ${durationSec}s. ${successCount} profile-date(s) succeeded, ` +
-      `${skippedCount} skipped, ${failures.length} failed.`,
+      const durationSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+      console.log(
+        `Done in ${durationSec}s. ${successCount} profile-date(s) succeeded, ` +
+        `${skippedCount} skipped, ${failures.length} failed.`,
+      );
+      for (const p of products) {
+        console.log(`  ${p}: ${totals[p]} row(s) total → brain.ads_${p.toLowerCase()}_daily`);
+      }
+
+      for (const p of products) {
+        handles.get(SYNC_OBJECT_BY_PRODUCT[p])!.setRowsUpserted(totals[p]);
+      }
+
+      if (failures.length > 0) {
+        // Some profile-dates landed rows, some did not. 'partial' unless
+        // nothing at all succeeded, in which case the run simply failed.
+        for (const h of handles.values()) {
+          h.setStatus(successCount > 0 ? 'partial' : 'failed');
+        }
+        console.error('');
+        console.error(`${failures.length} profile-date(s) failed (rows from successful profile-dates ARE in the lake; failures will retry on the next sync):`);
+        for (const f of failures) {
+          console.error(`  ${f.profile.profileId} (${f.profile.accountInfo.name}, ${f.profile.countryCode}) [${f.date}]:`);
+          console.error(`    ${f.error.message.split('\n').slice(0, 3).join('\n    ')}`);
+        }
+        console.log('Next: /sku-audit will produce a real TACoS score for advertised ASINs that DID land successfully.');
+        // Exit non-zero so the workflow shows red and the operator gets a
+        // failure notification — but only after the successful profile-dates
+        // have already committed their rows.
+        process.exitCode = 1;
+        return;
+      }
+
+      console.log('Next: /sku-audit will produce a real TACoS score for advertised ASINs.');
+      },
     );
-    for (const p of products) {
-      console.log(`  ${p}: ${totals[p]} row(s) total → brain.ads_${p.toLowerCase()}_daily`);
-    }
-
-    if (failures.length > 0) {
-      console.error('');
-      console.error(`${failures.length} profile-date(s) failed (rows from successful profile-dates ARE in the lake; failures will retry on the next sync):`);
-      for (const f of failures) {
-        console.error(`  ${f.profile.profileId} (${f.profile.accountInfo.name}, ${f.profile.countryCode}) [${f.date}]:`);
-        console.error(`    ${f.error.message.split('\n').slice(0, 3).join('\n    ')}`);
-      }
-      console.log('Next: /sku-audit will produce a real TACoS score for advertised ASINs that DID land successfully.');
-      // Exit non-zero so the workflow shows red and the operator gets a
-      // failure notification — but only after the successful profile-dates
-      // have already committed their rows.
-      process.exitCode = 1;
-      return;
-    }
-
-    console.log('Next: /sku-audit will produce a real TACoS score for advertised ASINs.');
   } finally {
     clearInterval(heartbeat);
     try { await activePg.end(); } catch { /* may already be ended by a recent eviction */ }

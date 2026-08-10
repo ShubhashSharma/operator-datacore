@@ -12,7 +12,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { withSyncRun } from '../../src/lib/sync-run.js';
+import { withSyncRun, withSyncRuns } from '../../src/lib/sync-run.js';
 
 // Minimal mock pg client. Records every query in order so assertions can
 // inspect the lifecycle. Returns a hardcoded sync_run_id for the INSERT.
@@ -150,5 +150,139 @@ describe('withSyncRun — failure path (the bug PR #99 cleaned up)', () => {
     } catch { /* swallow */ }
     assert.match(queries[1]!.sql, /status = 'failed'/);
     assert.equal(queries[1]!.params[1], 'string thrown as error');
+  });
+});
+
+// ============================================================================
+// withSyncRuns — the multi-object sibling used by ads-ingest.
+// ============================================================================
+
+describe('withSyncRuns — happy path', () => {
+  it('opens one sync_run per object and finalises each with its own totals', async () => {
+    let n = 0;
+    const queries: RecordedQuery[] = [];
+    const pg = {
+      query: async (sql: string, params: unknown[]) => {
+        queries.push({ sql, params });
+        if (sql.includes('INSERT INTO meta.sync_run')) {
+          n += 1;
+          return { rows: [{ sync_run_id: `run-${n}` }] };
+        }
+        return { rows: [] };
+      },
+    };
+
+    await withSyncRuns(
+      pg as never,
+      ['ads_sp_report', 'ads_sd_report'],
+      { connectionId: 'conn-1', source: 'amazon_ads', mode: 'incremental' },
+      async (handles) => {
+        handles.get('ads_sp_report')!.setRowsUpserted(100);
+        handles.get('ads_sd_report')!.setRowsUpserted(7);
+      },
+    );
+
+    const inserts = queries.filter((q) => q.sql.includes('INSERT INTO meta.sync_run'));
+    const updates = queries.filter((q) => q.sql.includes('UPDATE meta.sync_run'));
+    assert.equal(inserts.length, 2);
+    assert.equal(updates.length, 2);
+    // Each object gets its own row, named correctly.
+    assert.deepEqual(inserts.map((q) => q.params[2]), ['ads_sp_report', 'ads_sd_report']);
+    // rows_upserted is per-object, not shared.
+    assert.equal(updates[0]!.params[3], 100);
+    assert.equal(updates[1]!.params[3], 7);
+    assert.equal(updates[0]!.params[1], 'success');
+  });
+
+  it('honours a per-run setStatus (partial)', async () => {
+    let n = 0;
+    const queries: RecordedQuery[] = [];
+    const pg = {
+      query: async (sql: string, params: unknown[]) => {
+        queries.push({ sql, params });
+        if (sql.includes('INSERT INTO meta.sync_run')) {
+          n += 1;
+          return { rows: [{ sync_run_id: `run-${n}` }] };
+        }
+        return { rows: [] };
+      },
+    };
+
+    await withSyncRuns(
+      pg as never,
+      ['ads_sp_report'],
+      { connectionId: 'conn-1', source: 'amazon_ads', mode: 'incremental' },
+      async (handles) => {
+        handles.get('ads_sp_report')!.setStatus('partial');
+      },
+    );
+
+    const update = queries.find((q) => q.sql.includes('UPDATE meta.sync_run'))!;
+    assert.equal(update.params[1], 'partial');
+  });
+});
+
+describe('withSyncRuns — failure path', () => {
+  it('marks EVERY object failed when fn throws, and re-throws', async () => {
+    let n = 0;
+    const queries: RecordedQuery[] = [];
+    const pg = {
+      query: async (sql: string, params: unknown[]) => {
+        queries.push({ sql, params });
+        if (sql.includes('INSERT INTO meta.sync_run')) {
+          n += 1;
+          return { rows: [{ sync_run_id: `run-${n}` }] };
+        }
+        return { rows: [] };
+      },
+    };
+
+    await assert.rejects(
+      () => withSyncRuns(
+        pg as never,
+        ['ads_sp_report', 'ads_sd_report', 'ads_sb_report'],
+        { connectionId: 'conn-1', source: 'amazon_ads', mode: 'incremental' },
+        async () => { throw new Error('report polling died'); },
+      ),
+      /report polling died/,
+    );
+
+    const failed = queries.filter((q) => q.sql.includes("status = 'failed'"));
+    // All three products share one pass; if the pass died, none completed.
+    assert.equal(failed.length, 3);
+    assert.equal(failed[0]!.params[1], 'report polling died');
+  });
+
+  it('re-reads the pg client from the getter, so a mid-run swap is survived', async () => {
+    // ads-ingest's keepalive replaces its pg client when the pooler evicts an
+    // idle connection. A helper that captured the client at call time would
+    // fire its closing UPDATE on the dead one.
+    const deadQueries: RecordedQuery[] = [];
+    const liveQueries: RecordedQuery[] = [];
+    const dead = {
+      query: async (sql: string, params: unknown[]) => {
+        deadQueries.push({ sql, params });
+        if (sql.includes('INSERT INTO meta.sync_run')) return { rows: [{ sync_run_id: 'run-1' }] };
+        throw new Error('Connection terminated unexpectedly');
+      },
+    };
+    const live = {
+      query: async (sql: string, params: unknown[]) => {
+        liveQueries.push({ sql, params });
+        return { rows: [{ sync_run_id: 'run-1' }] };
+      },
+    };
+
+    let current: unknown = dead;
+    await withSyncRuns(
+      (() => current) as never,
+      ['ads_sp_report'],
+      { connectionId: 'conn-1', source: 'amazon_ads', mode: 'incremental' },
+      async () => { current = live; }, // pooler evicts; heartbeat swaps the client
+    );
+
+    assert.equal(deadQueries.length, 1); // only the opening INSERT
+    assert.equal(liveQueries.length, 1); // closing UPDATE went to the new client
+    assert.ok(liveQueries[0]!.sql.includes('UPDATE meta.sync_run'));
   });
 });
