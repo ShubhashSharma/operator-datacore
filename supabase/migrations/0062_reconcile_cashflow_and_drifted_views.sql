@@ -240,8 +240,13 @@ END $rls$;
 ALTER TABLE brain.cashflow_forecast
   ADD COLUMN IF NOT EXISTS currency_code text NOT NULL DEFAULT 'GBP'::text;
 
--- The original single-currency unique index is superseded by the
--- currency-aware one; dropping it is what production already reflects.
+-- The original single-currency uniqueness is superseded by the currency-aware
+-- one; production no longer has it. It was declared as a UNIQUE table
+-- constraint, so a clean build has a CONSTRAINT (which owns its index and
+-- cannot be dropped with DROP INDEX). Drop the constraint first, then the
+-- bare-index form, so both shapes are handled idempotently.
+ALTER TABLE brain.cashflow_forecast
+  DROP CONSTRAINT IF EXISTS cashflow_forecast_week_unique;
 DROP INDEX IF EXISTS brain.cashflow_forecast_week_unique;
 CREATE UNIQUE INDEX IF NOT EXISTS cashflow_forecast_week_ccy_unique
   ON brain.cashflow_forecast USING btree (week_start, forecast_type, currency_code);
