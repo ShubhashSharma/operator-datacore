@@ -38,7 +38,7 @@ on:
       products:
         description: 'Ad products to pull'
         type: string
-        default: 'SP,SD,SB'
+        default: 'SP'
   # Overnight resume: two runs that finish well before the 15:00-UTC daily-sync
   # ads step. Each resumes via --skip-existing. Remove once the window is full.
   schedule:
@@ -88,7 +88,7 @@ jobs:
           PRODUCTS="${{ github.event.inputs.products }}"
           if [ -z "$FROM" ]; then FROM="$(date -u -d '90 days ago' +%F)"; fi
           if [ -z "$TO" ]; then TO="$(date -u -d 'yesterday' +%F)"; fi
-          if [ -z "$PRODUCTS" ]; then PRODUCTS="SP,SD,SB"; fi
+          if [ -z "$PRODUCTS" ]; then PRODUCTS="SP"; fi
           echo "EU Ads catch-up  profiles=${ADS_API_EU_PROFILE_IDS}  products=${PRODUCTS}  ${FROM} -> ${TO}  (--skip-existing)"
           npm run ads-ingest -- --region EU --products "$PRODUCTS" \
             --from "$FROM" --to "$TO" --skip-existing --concurrency 2
