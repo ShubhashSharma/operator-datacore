@@ -336,8 +336,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX bank_openings_pkey ON brain.bank_openings USING btree (currency_code)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.bigcommerce_order_products": {
       "columns": [
@@ -454,8 +456,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX cashflow_expense_groups_pkey ON brain.cashflow_expense_groups USING btree (nominal_code)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.cashflow_forecast": {
       "columns": [
@@ -502,8 +506,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX cashflow_money_in_pkey ON brain.cashflow_money_in USING btree (week_start, currency_code, method)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.cashflow_money_out": {
       "columns": [
@@ -521,8 +527,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX cashflow_money_out_pkey ON brain.cashflow_money_out USING btree (week_start, currency_code, category)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.cashflow_vendor_groups": {
       "columns": [
@@ -536,8 +544,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX cashflow_vendor_groups_pkey ON brain.cashflow_vendor_groups USING btree (payee_pattern)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.catalog_items": {
       "columns": [
@@ -774,7 +784,9 @@
       "indexes": [
         "CREATE UNIQUE INDEX fba_ledger_summary_daily_pkey ON brain.fba_ledger_summary_daily USING btree (snapshot_date, marketplace_id, msku, disposition)"
       ],
-      "policies": [],
+      "policies": [
+        "operator_readwrite_all"
+      ],
       "rlsEnabled": true
     },
     "brain.fba_reserved_inventory": {
@@ -1163,8 +1175,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX po_payment_schedule_pkey ON brain.po_payment_schedule USING btree (period_month, currency_code, source)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.procurement_cashout": {
       "columns": [
@@ -1184,8 +1198,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX procurement_cashout_pkey ON brain.procurement_cashout USING btree (week_start, currency_code, phase, source_ref)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.purchase_order_lines": {
       "columns": [
@@ -1320,8 +1336,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX revenue_forecast_pkey ON brain.revenue_forecast USING btree (forecast_month, market, source_rev)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.sales_traffic_daily": {
       "columns": [
@@ -2089,8 +2107,10 @@
         "CREATE INDEX xero_payments_dir_idx ON brain.xero_payments USING btree (invoice_type, status)",
         "CREATE UNIQUE INDEX xero_payments_pkey ON brain.xero_payments USING btree (xero_payment_id)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.xero_tax_rates": {
       "columns": [
