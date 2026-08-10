@@ -258,6 +258,18 @@ CREATE INDEX IF NOT EXISTS cashflow_forecast_ccy
 -- 3. Views that exist in production but no migration creates
 -- ---------------------------------------------------------------------------
 
+-- sku_oos_daily first: sku_instock_rate_monthly reads it.
+CREATE OR REPLACE VIEW analytics.sku_oos_daily AS
+ SELECT snapshot_date,
+    marketplace_id,
+    asin,
+    COALESCE(sum(ending_warehouse_balance) FILTER (WHERE upper(disposition) = 'SELLABLE'::text), 0::bigint) AS sellable_units,
+    COALESCE(sum(ending_warehouse_balance) FILTER (WHERE upper(disposition) = 'SELLABLE'::text), 0::bigint) > 0 AS in_stock
+   FROM brain.fba_ledger_summary_daily
+  WHERE asin IS NOT NULL
+  GROUP BY snapshot_date, marketplace_id, asin;
+
+
 CREATE OR REPLACE VIEW analytics.sku_instock_rate_monthly AS
  SELECT marketplace_id,
     asin,
@@ -271,17 +283,6 @@ CREATE OR REPLACE VIEW analytics.sku_instock_rate_monthly AS
         END AS unconstrained_multiplier
    FROM analytics.sku_oos_daily
   GROUP BY marketplace_id, asin, (date_trunc('month'::text, snapshot_date::timestamp with time zone)::date);
-
-CREATE OR REPLACE VIEW analytics.sku_oos_daily AS
- SELECT snapshot_date,
-    marketplace_id,
-    asin,
-    COALESCE(sum(ending_warehouse_balance) FILTER (WHERE upper(disposition) = 'SELLABLE'::text), 0::bigint) AS sellable_units,
-    COALESCE(sum(ending_warehouse_balance) FILTER (WHERE upper(disposition) = 'SELLABLE'::text), 0::bigint) > 0 AS in_stock
-   FROM brain.fba_ledger_summary_daily
-  WHERE asin IS NOT NULL
-  GROUP BY snapshot_date, marketplace_id, asin;
-
 
 -- ---------------------------------------------------------------------------
 -- 4. Views whose live definition drifted from the committed chain.
