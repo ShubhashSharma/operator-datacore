@@ -55,8 +55,9 @@ jobs:
       # loadEnv() validates the whole env block even for DB-only CLIs. These are
       # never dialled in this job; they only have to satisfy the zod schema.
       SUPABASE_URL: https://ci.invalid
-      SUPABASE_ANON_KEY: ci-placeholder
-      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder
+      # zod enforces a >=20 char minimum on these, hence the padding.
+      SUPABASE_ANON_KEY: ci-placeholder-not-a-real-key
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-not-a-real-key
 
     steps:
       - uses: actions/checkout@v6
