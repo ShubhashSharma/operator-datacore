@@ -27,6 +27,14 @@
 
 BEGIN;
 
+-- CREATE OR REPLACE VIEW can only APPEND columns, never insert or rename
+-- them mid-list. This migration adds earned_unsettled_from_sales /
+-- _from_fees alongside the existing columns, so a from-clean build hits
+-- 'cannot change name of view column'. (Prod took a different path at the
+-- time and already has 0032 recorded, so it never re-runs there.) Dropping
+-- first is safe: nothing depends on this view.
+DROP VIEW IF EXISTS analytics.cash_position_current;
+
 CREATE OR REPLACE VIEW analytics.cash_position_current AS
 WITH
 upcoming AS (
