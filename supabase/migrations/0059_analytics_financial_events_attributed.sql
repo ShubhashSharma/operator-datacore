@@ -45,6 +45,21 @@
 --   follow-up migration; because marketplace_id here is the resolved value and
 --   every other column is passed through unchanged, the repoint is a one-token
 --   swap per consumer.
+--
+-- CROSS-REGION DUPLICATE COLLAPSE
+--   marketplace_id is part of the base UNIQUE key
+--   (marketplace_id, event_type, posted_date, event_hash). During 2026-05-31..
+--   06-20, CI (US tag) and local operator runs (UK tag) ingested in parallel, so
+--   the SAME event landed twice under two tags — 15,873 pairs (31,746 rows).
+--   Once we re-resolve marketplace per event, both copies collapse to the same
+--   true marketplace and would DOUBLE-COUNT. Verified: every such pair resolves
+--   to exactly one marketplace (0 ambiguous), so DISTINCT ON
+--   (event_type, posted_date, event_hash) safely keeps one row per real event.
+--   Within a single marketplace that triple is already unique, so the DISTINCT
+--   ON only ever merges cross-region duplicates. The dup set is static (parallel
+--   local runs stopped 2026-07-03; CI is now the only writer) — a later cleanup
+--   could DELETE it and drop this DISTINCT ON for perf, but the base table is
+--   left untouched here by design.
 -- ============================================================================
 
 BEGIN;
@@ -58,7 +73,7 @@ WITH order_mkt AS (
     FROM brain.orders
     GROUP BY amazon_order_id
 )
-SELECT
+SELECT DISTINCT ON (fe.event_type, fe.posted_date, fe.event_hash)
     fe.event_id,
     -- Resolved TRUE marketplace: order join first (precise; splits EUR), then
     -- unambiguous-currency fallback. EUR omitted on purpose -> NULL.
@@ -99,7 +114,11 @@ SELECT
     fe.raw_id,
     fe.ingested_at
 FROM brain.financial_events fe
-LEFT JOIN order_mkt om ON om.amazon_order_id = fe.amazon_order_id;
+LEFT JOIN order_mkt om ON om.amazon_order_id = fe.amazon_order_id
+-- DISTINCT ON keys must lead the ORDER BY; the trailing marketplace_id_raw
+-- tie-breaks a cross-region dup pair deterministically (both copies carry the
+-- same resolved marketplace_id and identical amounts, so the choice is cosmetic).
+ORDER BY fe.event_type, fe.posted_date, fe.event_hash, fe.marketplace_id;
 
 COMMENT ON VIEW analytics.financial_events_attributed IS
 'brain.financial_events with a CORRECTED per-event marketplace_id. The Finances API is account-wide and ingest stamps one request-level tag, so brain.financial_events.marketplace_id is not per-marketplace (and flipped UK->US ~2026-07-03 when SP_API_MARKETPLACE_IDS changed). Here marketplace_id is re-resolved: order join (amazon_order_id -> brain.orders, authoritative post-#116) then unambiguous-currency fallback; EUR order-less fees resolve to NULL (marketplace_id_source=''eur_unresolved''). marketplace_id_raw preserves the as-ingested tag. Analytics MUST read marketplace-level finances from this view, never brain.financial_events.marketplace_id directly. See migration 0059 header for full rationale.';
