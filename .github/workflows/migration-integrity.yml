@@ -1,0 +1,103 @@
+name: Migration Integrity
+
+# Builds the ENTIRE schema from migration 0001 on a throwaway Postgres, then
+# diffs the result against the committed prod snapshot
+# (supabase/schema-snapshot.json).
+#
+# Why this exists: migrations 0043-0050 were applied to prod and later deleted
+# from the repo. `npm run migrate` on a fresh database silently stopped
+# reproducing prod, and nobody noticed for ~7 weeks because nothing ever built
+# from clean. This job makes that class of drift impossible to miss: it fails
+# the moment the committed chain and prod's real schema disagree.
+#
+# When this job goes red, one of these is true:
+#   1. A migration was applied to prod but not committed  -> commit it.
+#   2. A committed migration does not reproduce prod       -> fix the migration.
+#   3. Prod legitimately changed via a NEW committed migration -> regenerate the
+#      snapshot against prod and commit it:
+#         npm run schema-fingerprint -- --out supabase/schema-snapshot.json
+#
+# The image is pinned to match prod's server_version (17.6) and carries the
+# extensions the chain needs (pg_cron, pg_net) which stock postgres lacks.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-from-clean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: supabase/postgres:17.6.1.160
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      # getPgClient() skips TLS when the URL contains localhost, so this needs
+      # no certificate handling.
+      SUPABASE_DB_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      # loadEnv() validates the whole env block even for DB-only CLIs. These are
+      # never dialled in this job; they only have to satisfy the zod schema.
+      SUPABASE_URL: https://ci.invalid
+      SUPABASE_ANON_KEY: ci-placeholder
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder
+
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+
+      # The migrations create RLS policies and grants for Supabase's roles.
+      # A bare container has none of them, so create them first. Done in Node
+      # (pg is already installed) rather than psql, which the runner image is
+      # not guaranteed to ship.
+      - name: Bootstrap Supabase roles
+        run: |
+          node -e "
+          const pg = require('pg');
+          const roles = [
+            ['anon', ''],
+            ['authenticated', ''],
+            ['service_role', 'BYPASSRLS'],
+            ['operator_readwrite', ''],
+            ['operator_readonly', ''],
+          ];
+          (async () => {
+            const c = new pg.Client({ connectionString: process.env.SUPABASE_DB_URL });
+            await c.connect();
+            for (const [r, opts] of roles) {
+              await c.query(\`DO \\\$\\\$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='\${r}') THEN
+                  CREATE ROLE \${r} NOLOGIN \${opts};
+                END IF;
+              END \\\$\\\$;\`);
+            }
+            console.log('roles ready:', roles.map(r => r[0]).join(', '));
+            await c.end();
+          })().catch(e => { console.error(e); process.exit(1); });
+          "
+
+      - name: Apply every migration from 0001
+        run: npm run migrate
+
+      - name: Diff built schema against the committed prod snapshot
+        run: npm run schema-fingerprint -- --compare supabase/schema-snapshot.json

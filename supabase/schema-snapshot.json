@@ -1,0 +1,2644 @@
+{
+  "schemas": [
+    "raw",
+    "brain",
+    "ops",
+    "analytics",
+    "meta"
+  ],
+  "tables": {
+    "brain.ads_ad_group_names": {
+      "columns": [
+        "ad_group_id text NOT NULL",
+        "ad_group_name text NOT NULL",
+        "source_file text",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "ad_group_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX ads_ad_group_names_pkey ON brain.ads_ad_group_names USING btree (ad_group_id)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.ads_campaign_history_imported": {
+      "columns": [
+        "metric_date date NOT NULL",
+        "profile_id text NOT NULL",
+        "profile_label text",
+        "region text",
+        "ad_product text NOT NULL",
+        "portfolio_name text",
+        "campaign_id text",
+        "campaign_name text NOT NULL",
+        "campaign_status text",
+        "targeting_type text",
+        "bidding_strategy text",
+        "currency_code text",
+        "impressions bigint",
+        "clicks bigint",
+        "spend numeric",
+        "orders bigint",
+        "sales numeric",
+        "units bigint",
+        "raw_csv jsonb NOT NULL",
+        "import_batch_id text NOT NULL",
+        "source_file text",
+        "imported_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "metric_date",
+        "profile_id",
+        "ad_product",
+        "campaign_name"
+      ],
+      "indexes": [
+        "CREATE INDEX ads_campaign_history_imported_campaign_id_idx ON brain.ads_campaign_history_imported USING btree (campaign_id) WHERE (campaign_id IS NOT NULL)",
+        "CREATE INDEX ads_campaign_history_imported_product_date_idx ON brain.ads_campaign_history_imported USING btree (ad_product, metric_date)",
+        "CREATE UNIQUE INDEX ads_campaign_history_imported_pk ON brain.ads_campaign_history_imported USING btree (metric_date, profile_id, ad_product, campaign_name)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.ads_campaign_names": {
+      "columns": [
+        "campaign_id text NOT NULL",
+        "campaign_name text NOT NULL",
+        "source_file text",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "campaign_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX ads_campaign_names_pkey ON brain.ads_campaign_names USING btree (campaign_id)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.ads_sb_daily": {
+      "columns": [
+        "metric_date date NOT NULL",
+        "profile_id text NOT NULL",
+        "campaign_id text NOT NULL",
+        "ad_group_id text NOT NULL DEFAULT ''::text",
+        "entity_key text NOT NULL",
+        "keyword_id text",
+        "target_id text",
+        "asin text",
+        "sku text",
+        "impressions bigint NOT NULL DEFAULT 0",
+        "clicks bigint NOT NULL DEFAULT 0",
+        "cost numeric NOT NULL DEFAULT 0",
+        "sales_1d numeric NOT NULL DEFAULT 0",
+        "sales_7d numeric NOT NULL DEFAULT 0",
+        "sales_14d numeric NOT NULL DEFAULT 0",
+        "sales_30d numeric NOT NULL DEFAULT 0",
+        "units_sold_1d integer NOT NULL DEFAULT 0",
+        "units_sold_7d integer NOT NULL DEFAULT 0",
+        "units_sold_14d integer NOT NULL DEFAULT 0",
+        "units_sold_30d integer NOT NULL DEFAULT 0",
+        "currency_code character",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "metric_date",
+        "campaign_id",
+        "ad_group_id",
+        "entity_key"
+      ],
+      "indexes": [
+        "CREATE INDEX ads_sb_daily_asin_idx ON brain.ads_sb_daily USING btree (asin) WHERE (asin IS NOT NULL)",
+        "CREATE INDEX ads_sb_daily_sku_idx ON brain.ads_sb_daily USING btree (sku) WHERE (sku IS NOT NULL)",
+        "CREATE UNIQUE INDEX ads_sb_daily_pkey ON brain.ads_sb_daily USING btree (metric_date, campaign_id, ad_group_id, entity_key)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.ads_sd_daily": {
+      "columns": [
+        "metric_date date NOT NULL",
+        "profile_id text NOT NULL",
+        "campaign_id text NOT NULL",
+        "ad_group_id text NOT NULL DEFAULT ''::text",
+        "entity_key text NOT NULL",
+        "keyword_id text",
+        "target_id text",
+        "asin text",
+        "sku text",
+        "impressions bigint NOT NULL DEFAULT 0",
+        "clicks bigint NOT NULL DEFAULT 0",
+        "cost numeric NOT NULL DEFAULT 0",
+        "sales_1d numeric NOT NULL DEFAULT 0",
+        "sales_7d numeric NOT NULL DEFAULT 0",
+        "sales_14d numeric NOT NULL DEFAULT 0",
+        "sales_30d numeric NOT NULL DEFAULT 0",
+        "units_sold_1d integer NOT NULL DEFAULT 0",
+        "units_sold_7d integer NOT NULL DEFAULT 0",
+        "units_sold_14d integer NOT NULL DEFAULT 0",
+        "units_sold_30d integer NOT NULL DEFAULT 0",
+        "currency_code character",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "metric_date",
+        "campaign_id",
+        "ad_group_id",
+        "entity_key"
+      ],
+      "indexes": [
+        "CREATE INDEX ads_sd_daily_asin_idx ON brain.ads_sd_daily USING btree (asin) WHERE (asin IS NOT NULL)",
+        "CREATE INDEX ads_sd_daily_sku_idx ON brain.ads_sd_daily USING btree (sku) WHERE (sku IS NOT NULL)",
+        "CREATE UNIQUE INDEX ads_sd_daily_pkey ON brain.ads_sd_daily USING btree (metric_date, campaign_id, ad_group_id, entity_key)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.ads_sp_daily": {
+      "columns": [
+        "metric_date date NOT NULL",
+        "profile_id text NOT NULL",
+        "campaign_id text NOT NULL",
+        "ad_group_id text NOT NULL DEFAULT ''::text",
+        "entity_key text NOT NULL",
+        "keyword_id text",
+        "target_id text",
+        "asin text",
+        "sku text",
+        "impressions bigint NOT NULL DEFAULT 0",
+        "clicks bigint NOT NULL DEFAULT 0",
+        "cost numeric NOT NULL DEFAULT 0",
+        "sales_1d numeric NOT NULL DEFAULT 0",
+        "sales_7d numeric NOT NULL DEFAULT 0",
+        "sales_14d numeric NOT NULL DEFAULT 0",
+        "sales_30d numeric NOT NULL DEFAULT 0",
+        "units_sold_1d integer NOT NULL DEFAULT 0",
+        "units_sold_7d integer NOT NULL DEFAULT 0",
+        "units_sold_14d integer NOT NULL DEFAULT 0",
+        "units_sold_30d integer NOT NULL DEFAULT 0",
+        "currency_code character",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "metric_date",
+        "campaign_id",
+        "ad_group_id",
+        "entity_key"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_ads_sp_asin ON brain.ads_sp_daily USING btree (asin) WHERE (asin IS NOT NULL)",
+        "CREATE INDEX idx_ads_sp_sku ON brain.ads_sp_daily USING btree (sku) WHERE (sku IS NOT NULL)",
+        "CREATE UNIQUE INDEX ads_sp_daily_pkey ON brain.ads_sp_daily USING btree (metric_date, campaign_id, ad_group_id, entity_key)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.ads_sp_searchterm_daily": {
+      "columns": [
+        "metric_date date NOT NULL",
+        "profile_id text NOT NULL",
+        "campaign_id text NOT NULL",
+        "ad_group_id text NOT NULL DEFAULT ''::text",
+        "entity_key text NOT NULL",
+        "keyword_id text",
+        "keyword_text text",
+        "match_type text",
+        "search_term text NOT NULL",
+        "impressions bigint NOT NULL DEFAULT 0",
+        "clicks bigint NOT NULL DEFAULT 0",
+        "cost numeric NOT NULL DEFAULT 0",
+        "sales_1d numeric NOT NULL DEFAULT 0",
+        "sales_7d numeric NOT NULL DEFAULT 0",
+        "sales_14d numeric NOT NULL DEFAULT 0",
+        "sales_30d numeric NOT NULL DEFAULT 0",
+        "units_sold_1d integer NOT NULL DEFAULT 0",
+        "units_sold_7d integer NOT NULL DEFAULT 0",
+        "units_sold_14d integer NOT NULL DEFAULT 0",
+        "units_sold_30d integer NOT NULL DEFAULT 0",
+        "currency_code character",
+        "source_report_id text",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "metric_date",
+        "campaign_id",
+        "ad_group_id",
+        "entity_key",
+        "search_term"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_ads_sp_st_campaign_date ON brain.ads_sp_searchterm_daily USING btree (campaign_id, metric_date DESC)",
+        "CREATE INDEX idx_ads_sp_st_metric_date ON brain.ads_sp_searchterm_daily USING btree (metric_date DESC)",
+        "CREATE INDEX idx_ads_sp_st_search_term ON brain.ads_sp_searchterm_daily USING btree (search_term)",
+        "CREATE INDEX idx_ads_sp_st_xwalk ON brain.ads_sp_searchterm_daily USING btree (profile_id, campaign_id, ad_group_id, metric_date)",
+        "CREATE UNIQUE INDEX ads_sp_searchterm_daily_pkey ON brain.ads_sp_searchterm_daily USING btree (metric_date, campaign_id, ad_group_id, entity_key, search_term)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.ads_sp_targeting_daily": {
+      "columns": [
+        "metric_date date NOT NULL",
+        "profile_id text NOT NULL",
+        "campaign_id text NOT NULL",
+        "ad_group_id text NOT NULL DEFAULT ''::text",
+        "entity_key text NOT NULL",
+        "keyword_id text",
+        "keyword_text text",
+        "targeting_expr text",
+        "match_type text",
+        "impressions bigint NOT NULL DEFAULT 0",
+        "clicks bigint NOT NULL DEFAULT 0",
+        "cost numeric NOT NULL DEFAULT 0",
+        "sales_1d numeric NOT NULL DEFAULT 0",
+        "sales_7d numeric NOT NULL DEFAULT 0",
+        "sales_14d numeric NOT NULL DEFAULT 0",
+        "sales_30d numeric NOT NULL DEFAULT 0",
+        "units_sold_1d integer NOT NULL DEFAULT 0",
+        "units_sold_7d integer NOT NULL DEFAULT 0",
+        "units_sold_14d integer NOT NULL DEFAULT 0",
+        "units_sold_30d integer NOT NULL DEFAULT 0",
+        "currency_code character",
+        "source_report_id text",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "metric_date",
+        "campaign_id",
+        "ad_group_id",
+        "entity_key"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_ads_sp_tgt_campaign_date ON brain.ads_sp_targeting_daily USING btree (campaign_id, metric_date DESC)",
+        "CREATE INDEX idx_ads_sp_tgt_metric_date ON brain.ads_sp_targeting_daily USING btree (metric_date DESC)",
+        "CREATE UNIQUE INDEX ads_sp_targeting_daily_pkey ON brain.ads_sp_targeting_daily USING btree (metric_date, campaign_id, ad_group_id, entity_key)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.awd_inventory_snapshot": {
+      "columns": [
+        "snapshot_date date NOT NULL",
+        "marketplace_id text NOT NULL",
+        "asin text",
+        "sku text NOT NULL",
+        "fnsku text NOT NULL DEFAULT ''::text",
+        "product_name text",
+        "available_quantity integer NOT NULL DEFAULT 0",
+        "reserved_quantity integer NOT NULL DEFAULT 0",
+        "inbound_quantity integer NOT NULL DEFAULT 0",
+        "unsellable_quantity integer NOT NULL DEFAULT 0",
+        "source_report_id text",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "snapshot_date",
+        "marketplace_id",
+        "sku",
+        "fnsku"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_awd_inv_asin ON brain.awd_inventory_snapshot USING btree (asin, marketplace_id, snapshot_date DESC) WHERE (asin IS NOT NULL)",
+        "CREATE INDEX idx_awd_inv_snapshot ON brain.awd_inventory_snapshot USING btree (snapshot_date DESC)",
+        "CREATE UNIQUE INDEX awd_inventory_snapshot_pkey ON brain.awd_inventory_snapshot USING btree (snapshot_date, marketplace_id, sku, fnsku)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.bank_openings": {
+      "columns": [
+        "currency_code text NOT NULL",
+        "balance numeric NOT NULL",
+        "as_of_date date NOT NULL",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "currency_code"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX bank_openings_pkey ON brain.bank_openings USING btree (currency_code)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.cashflow_expense_groups": {
+      "columns": [
+        "nominal_code text NOT NULL",
+        "group_label text NOT NULL",
+        "note text",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "nominal_code"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX cashflow_expense_groups_pkey ON brain.cashflow_expense_groups USING btree (nominal_code)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.cashflow_forecast": {
+      "columns": [
+        "id bigint NOT NULL DEFAULT nextval('brain.cashflow_forecast_id_seq'::regclass)",
+        "week_start date NOT NULL",
+        "week_end date NOT NULL",
+        "forecast_type text NOT NULL",
+        "forecast_amount numeric NOT NULL DEFAULT 0",
+        "actual_amount numeric",
+        "variance numeric",
+        "notes text",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()",
+        "currency_code text NOT NULL DEFAULT 'GBP'::text"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        "CREATE INDEX cashflow_forecast_ccy ON brain.cashflow_forecast USING btree (currency_code, week_start)",
+        "CREATE INDEX cashflow_forecast_week ON brain.cashflow_forecast USING btree (week_start)",
+        "CREATE UNIQUE INDEX cashflow_forecast_pkey ON brain.cashflow_forecast USING btree (id)",
+        "CREATE UNIQUE INDEX cashflow_forecast_week_ccy_unique ON brain.cashflow_forecast USING btree (week_start, forecast_type, currency_code)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.cashflow_money_in": {
+      "columns": [
+        "week_start date NOT NULL",
+        "currency_code text NOT NULL",
+        "gross_forecast numeric",
+        "cash_in_forecast numeric",
+        "calib_k numeric",
+        "method text NOT NULL DEFAULT 'demand_forecast_calibrated_v1'::text",
+        "built_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "week_start",
+        "currency_code",
+        "method"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX cashflow_money_in_pkey ON brain.cashflow_money_in USING btree (week_start, currency_code, method)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.cashflow_money_out": {
+      "columns": [
+        "week_start date NOT NULL",
+        "currency_code text NOT NULL",
+        "category text NOT NULL",
+        "amount numeric NOT NULL",
+        "built_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "week_start",
+        "currency_code",
+        "category"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX cashflow_money_out_pkey ON brain.cashflow_money_out USING btree (week_start, currency_code, category)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.cashflow_vendor_groups": {
+      "columns": [
+        "payee_pattern text NOT NULL",
+        "group_label text NOT NULL",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "payee_pattern"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX cashflow_vendor_groups_pkey ON brain.cashflow_vendor_groups USING btree (payee_pattern)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.catalog_items": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "asin text NOT NULL",
+        "item_name text",
+        "brand text",
+        "manufacturer text",
+        "classification text",
+        "item_classification text",
+        "main_image_url text",
+        "attributes jsonb",
+        "relationships jsonb",
+        "sales_ranks jsonb",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "marketplace_id",
+        "asin"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX catalog_items_pkey ON brain.catalog_items USING btree (marketplace_id, asin)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.demand_forecast": {
+      "columns": [
+        "forecast_id uuid NOT NULL DEFAULT gen_random_uuid()",
+        "snapshot_date date NOT NULL",
+        "source text NOT NULL DEFAULT 'operator_tool'::text",
+        "is_current boolean NOT NULL DEFAULT true",
+        "ean text NOT NULL",
+        "asin text",
+        "market text NOT NULL",
+        "forecast_month date NOT NULL",
+        "units_forecast numeric NOT NULL",
+        "source_ref text",
+        "created_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "forecast_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_demand_forecast_current ON brain.demand_forecast USING btree (ean, market, forecast_month) WHERE is_current",
+        "CREATE UNIQUE INDEX demand_forecast_natural_key ON brain.demand_forecast USING btree (snapshot_date, source, ean, market, forecast_month)",
+        "CREATE UNIQUE INDEX demand_forecast_pkey ON brain.demand_forecast USING btree (forecast_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.fba_inventory_age": {
+      "columns": [
+        "snapshot_date date NOT NULL",
+        "marketplace_id text NOT NULL",
+        "fnsku text NOT NULL",
+        "asin text",
+        "canonical_sku text",
+        "product_name text",
+        "condition text",
+        "qty_available integer",
+        "inv_age_0_90 integer",
+        "inv_age_91_180 integer",
+        "inv_age_181_270 integer",
+        "inv_age_271_365 integer",
+        "inv_age_365_plus integer",
+        "estimated_storage_cost numeric",
+        "estimated_aged_surcharge numeric",
+        "qty_to_be_charged_aged integer",
+        "currency_code character",
+        "report_type text NOT NULL",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "snapshot_date",
+        "marketplace_id",
+        "fnsku"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_fba_inventory_age_asin ON brain.fba_inventory_age USING btree (asin) WHERE (asin IS NOT NULL)",
+        "CREATE INDEX idx_fba_inventory_age_mkt_date ON brain.fba_inventory_age USING btree (marketplace_id, snapshot_date DESC)",
+        "CREATE UNIQUE INDEX fba_inventory_age_pkey ON brain.fba_inventory_age USING btree (snapshot_date, marketplace_id, fnsku)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.fba_inventory_snapshot": {
+      "columns": [
+        "snapshot_date date NOT NULL",
+        "marketplace_id text NOT NULL",
+        "sku text NOT NULL",
+        "fnsku text",
+        "asin text",
+        "product_name text",
+        "condition text",
+        "afn_listing_exists boolean",
+        "afn_warehouse_quantity integer NOT NULL DEFAULT 0",
+        "afn_fulfillable_quantity integer NOT NULL DEFAULT 0",
+        "afn_unsellable_quantity integer NOT NULL DEFAULT 0",
+        "afn_reserved_quantity integer NOT NULL DEFAULT 0",
+        "afn_total_quantity integer NOT NULL DEFAULT 0",
+        "afn_inbound_working_quantity integer NOT NULL DEFAULT 0",
+        "afn_inbound_shipped_quantity integer NOT NULL DEFAULT 0",
+        "afn_inbound_receiving_quantity integer NOT NULL DEFAULT 0",
+        "afn_researching_quantity integer NOT NULL DEFAULT 0",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "snapshot_date",
+        "marketplace_id",
+        "sku"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX fba_inventory_snapshot_pkey ON brain.fba_inventory_snapshot USING btree (snapshot_date, marketplace_id, sku)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.fba_item_dimensions": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "fnsku text NOT NULL",
+        "asin text",
+        "product_name text",
+        "longest_side_cm numeric",
+        "median_side_cm numeric",
+        "shortest_side_cm numeric",
+        "item_weight_kg numeric",
+        "item_volume_m3 numeric",
+        "product_size_tier text",
+        "snapshot_month date",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "marketplace_id",
+        "fnsku"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_fba_item_dimensions_asin ON brain.fba_item_dimensions USING btree (asin) WHERE (asin IS NOT NULL)",
+        "CREATE UNIQUE INDEX fba_item_dimensions_pkey ON brain.fba_item_dimensions USING btree (marketplace_id, fnsku)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.fba_ledger_summary_daily": {
+      "columns": [
+        "snapshot_date date NOT NULL",
+        "country text",
+        "marketplace_id text NOT NULL",
+        "msku text NOT NULL DEFAULT ''::text",
+        "fnsku text",
+        "asin text",
+        "title text",
+        "disposition text NOT NULL DEFAULT ''::text",
+        "starting_warehouse_balance integer",
+        "receipts integer",
+        "customer_shipments integer",
+        "customer_returns integer",
+        "warehouse_transfer_in_out integer",
+        "found integer",
+        "lost integer",
+        "damaged integer",
+        "disposed integer",
+        "other_events integer",
+        "ending_warehouse_balance integer",
+        "location text",
+        "ingested_at timestamp with time zone DEFAULT now()"
+      ],
+      "primaryKey": [
+        "snapshot_date",
+        "marketplace_id",
+        "msku",
+        "disposition"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX fba_ledger_summary_daily_pkey ON brain.fba_ledger_summary_daily USING btree (snapshot_date, marketplace_id, msku, disposition)"
+      ],
+      "policies": [],
+      "rlsEnabled": true
+    },
+    "brain.fba_reserved_inventory": {
+      "columns": [
+        "snapshot_at timestamp with time zone NOT NULL",
+        "marketplace_id text NOT NULL",
+        "sku text NOT NULL",
+        "fnsku text",
+        "asin text",
+        "reserved_qty_customer_orders integer NOT NULL DEFAULT 0",
+        "reserved_qty_fc_transfers integer NOT NULL DEFAULT 0",
+        "reserved_qty_fc_processing integer NOT NULL DEFAULT 0",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "snapshot_at",
+        "marketplace_id",
+        "sku"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX fba_reserved_inventory_pkey ON brain.fba_reserved_inventory USING btree (snapshot_at, marketplace_id, sku)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.fba_returns": {
+      "columns": [
+        "return_date date NOT NULL",
+        "order_id text NOT NULL",
+        "sku text NOT NULL",
+        "fnsku text NOT NULL",
+        "asin text",
+        "product_name text",
+        "quantity integer NOT NULL",
+        "fulfillment_center_id text",
+        "detailed_disposition text",
+        "reason text",
+        "status text",
+        "license_plate_number text",
+        "customer_comments text",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "return_date",
+        "order_id",
+        "sku",
+        "fnsku"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX fba_returns_pkey ON brain.fba_returns USING btree (return_date, order_id, sku, fnsku)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.fba_storage_fees": {
+      "columns": [
+        "charge_month date NOT NULL",
+        "marketplace_id text NOT NULL",
+        "fnsku text NOT NULL",
+        "asin text",
+        "canonical_sku text",
+        "product_name text",
+        "fee_type text NOT NULL",
+        "average_quantity_on_hand numeric",
+        "storage_volume numeric",
+        "estimated_fee numeric NOT NULL",
+        "currency_code character NOT NULL",
+        "report_type text NOT NULL",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "charge_month",
+        "marketplace_id",
+        "fnsku",
+        "fee_type"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_fba_storage_fees_asin ON brain.fba_storage_fees USING btree (asin) WHERE (asin IS NOT NULL)",
+        "CREATE INDEX idx_fba_storage_fees_fnsku ON brain.fba_storage_fees USING btree (fnsku)",
+        "CREATE INDEX idx_fba_storage_fees_mkt_month ON brain.fba_storage_fees USING btree (marketplace_id, charge_month DESC)",
+        "CREATE UNIQUE INDEX fba_storage_fees_pkey ON brain.fba_storage_fees USING btree (charge_month, marketplace_id, fnsku, fee_type)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.financial_events": {
+      "columns": [
+        "event_id uuid NOT NULL DEFAULT gen_random_uuid()",
+        "marketplace_id text NOT NULL",
+        "event_type text NOT NULL",
+        "event_subtype text",
+        "posted_date timestamp with time zone NOT NULL",
+        "amazon_order_id text",
+        "seller_order_id text",
+        "sku text",
+        "asin text",
+        "amount numeric NOT NULL",
+        "direction text NOT NULL",
+        "original_amount numeric NOT NULL",
+        "currency_code character NOT NULL",
+        "fee_description text",
+        "event_hash text NOT NULL",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "event_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_fin_events_order ON brain.financial_events USING btree (amazon_order_id) WHERE (amazon_order_id IS NOT NULL)",
+        "CREATE INDEX idx_fin_events_posted ON brain.financial_events USING btree (posted_date DESC)",
+        "CREATE INDEX idx_fin_events_sku ON brain.financial_events USING btree (sku) WHERE (sku IS NOT NULL)",
+        "CREATE INDEX idx_fin_events_type_posted ON brain.financial_events USING btree (event_type, posted_date DESC)",
+        "CREATE UNIQUE INDEX financial_events_marketplace_id_event_type_posted_date_even_key ON brain.financial_events USING btree (marketplace_id, event_type, posted_date, event_hash)",
+        "CREATE UNIQUE INDEX financial_events_pkey ON brain.financial_events USING btree (event_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.gdrive_change_log": {
+      "columns": [
+        "log_id bigint NOT NULL DEFAULT nextval('brain.gdrive_change_log_log_id_seq'::regclass)",
+        "page_token text NOT NULL",
+        "new_start_page_token text",
+        "changes_count integer",
+        "fetched_at timestamp with time zone NOT NULL DEFAULT now()",
+        "raw_id bigint"
+      ],
+      "primaryKey": [
+        "log_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX gdrive_change_log_pkey ON brain.gdrive_change_log USING btree (log_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.gdrive_files": {
+      "columns": [
+        "file_id text NOT NULL",
+        "drive_id text",
+        "name text NOT NULL",
+        "mime_type text NOT NULL",
+        "parents text[]",
+        "full_path text",
+        "starred boolean",
+        "trashed boolean NOT NULL DEFAULT false",
+        "explicitly_trashed boolean",
+        "web_view_link text",
+        "icon_link text",
+        "created_time timestamp with time zone",
+        "modified_time timestamp with time zone",
+        "modified_by_me_time timestamp with time zone",
+        "viewed_by_me_time timestamp with time zone",
+        "owners jsonb",
+        "last_modifying_user jsonb",
+        "permission_summary text",
+        "content_text text",
+        "content_extracted_at timestamp with time zone",
+        "content_token_count integer",
+        "size_bytes bigint",
+        "md5_checksum text",
+        "file_extension text",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "file_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_gdrive_files_mime ON brain.gdrive_files USING btree (mime_type)",
+        "CREATE INDEX idx_gdrive_files_modified ON brain.gdrive_files USING btree (modified_time DESC)",
+        "CREATE INDEX idx_gdrive_files_path_trgm ON brain.gdrive_files USING gin (full_path gin_trgm_ops)",
+        "CREATE UNIQUE INDEX gdrive_files_pkey ON brain.gdrive_files USING btree (file_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.hts_base_rate": {
+      "columns": [
+        "hs10 text NOT NULL",
+        "general_rate_pct numeric NOT NULL",
+        "effective_from date NOT NULL DEFAULT CURRENT_DATE",
+        "source text",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "hs10",
+        "effective_from"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_hts_base_rate_hs ON brain.hts_base_rate USING btree (hs10)",
+        "CREATE UNIQUE INDEX hts_base_rate_pkey ON brain.hts_base_rate USING btree (hs10, effective_from)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.inbound_freight_rate": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "cost_per_box numeric NOT NULL",
+        "currency_code character NOT NULL",
+        "max_box_volume_m3 numeric NOT NULL",
+        "max_box_weight_kg numeric NOT NULL",
+        "notes text",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "marketplace_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX inbound_freight_rate_pkey ON brain.inbound_freight_rate USING btree (marketplace_id)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.inventory_ledger_detail": {
+      "columns": [
+        "event_date date NOT NULL",
+        "marketplace_id text NOT NULL",
+        "fnsku text",
+        "asin text",
+        "sku text NOT NULL",
+        "title text",
+        "event_type text NOT NULL",
+        "reference_id text NOT NULL",
+        "quantity integer NOT NULL",
+        "fulfillment_center text",
+        "disposition text",
+        "reason text",
+        "country character",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "event_date",
+        "marketplace_id",
+        "sku",
+        "event_type",
+        "reference_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX inventory_ledger_detail_pkey ON brain.inventory_ledger_detail USING btree (event_date, marketplace_id, sku, event_type, reference_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.listings_items": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "seller_sku text NOT NULL",
+        "asin text",
+        "item_name text",
+        "listing_status text",
+        "fulfillment_availability jsonb",
+        "issues jsonb",
+        "attributes jsonb",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "marketplace_id",
+        "seller_sku"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_listings_asin ON brain.listings_items USING btree (asin) WHERE (asin IS NOT NULL)",
+        "CREATE UNIQUE INDEX listings_items_pkey ON brain.listings_items USING btree (marketplace_id, seller_sku)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.order_items": {
+      "columns": [
+        "amazon_order_id text NOT NULL",
+        "order_item_id text NOT NULL",
+        "asin text",
+        "sku text",
+        "product_name text",
+        "quantity integer NOT NULL DEFAULT 0",
+        "quantity_shipped integer NOT NULL DEFAULT 0",
+        "item_price numeric",
+        "item_tax numeric",
+        "shipping_price numeric",
+        "shipping_tax numeric",
+        "gift_wrap_price numeric",
+        "gift_wrap_tax numeric",
+        "item_promotion_discount numeric",
+        "ship_promotion_discount numeric",
+        "currency_code character",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "amazon_order_id",
+        "order_item_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_order_items_asin ON brain.order_items USING btree (asin)",
+        "CREATE INDEX idx_order_items_sku ON brain.order_items USING btree (sku)",
+        "CREATE UNIQUE INDEX order_items_pkey ON brain.order_items USING btree (amazon_order_id, order_item_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.orders": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "amazon_order_id text NOT NULL",
+        "merchant_order_id text",
+        "purchase_date timestamp with time zone",
+        "last_updated_date timestamp with time zone",
+        "order_status text",
+        "fulfillment_channel text",
+        "sales_channel text",
+        "order_channel text",
+        "ship_service_level text",
+        "is_business_order boolean",
+        "is_prime boolean",
+        "is_premium_order boolean",
+        "is_global_express_enabled boolean",
+        "is_replacement_order boolean",
+        "is_sold_by_ab boolean",
+        "payment_method text",
+        "earliest_ship_date timestamp with time zone",
+        "latest_ship_date timestamp with time zone",
+        "earliest_delivery_date timestamp with time zone",
+        "latest_delivery_date timestamp with time zone",
+        "promise_response_due_date timestamp with time zone",
+        "ship_country character",
+        "ship_state_province text",
+        "ship_city text",
+        "ship_postal_code text",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "marketplace_id",
+        "amazon_order_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_orders_last_updated ON brain.orders USING btree (last_updated_date DESC)",
+        "CREATE INDEX idx_orders_purchase_date ON brain.orders USING btree (purchase_date DESC)",
+        "CREATE UNIQUE INDEX orders_pkey ON brain.orders USING btree (marketplace_id, amazon_order_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.po_payment_schedule": {
+      "columns": [
+        "period_month date NOT NULL",
+        "currency_code text NOT NULL",
+        "amount numeric NOT NULL",
+        "source text NOT NULL DEFAULT 'po_schedule_monthly_block'::text",
+        "source_ref text",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "period_month",
+        "currency_code",
+        "source"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX po_payment_schedule_pkey ON brain.po_payment_schedule USING btree (period_month, currency_code, source)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.procurement_cashout": {
+      "columns": [
+        "week_start date NOT NULL",
+        "currency_code text NOT NULL DEFAULT 'GBP'::text",
+        "amount numeric NOT NULL",
+        "phase text NOT NULL",
+        "source_ref text NOT NULL DEFAULT 'buy_plan_v5.2 ORDER lines'::text",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "week_start",
+        "currency_code",
+        "phase",
+        "source_ref"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX procurement_cashout_pkey ON brain.procurement_cashout USING btree (week_start, currency_code, phase, source_ref)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.purchase_order_lines": {
+      "columns": [
+        "po_line_id uuid NOT NULL DEFAULT gen_random_uuid()",
+        "po_id uuid NOT NULL",
+        "line_no integer NOT NULL",
+        "line_type text NOT NULL DEFAULT 'product'::text",
+        "packages_line_id uuid",
+        "ean text",
+        "asin text",
+        "supplier_sku text",
+        "description text",
+        "destination text NOT NULL",
+        "serves_region text NOT NULL",
+        "qty_ordered integer NOT NULL",
+        "qty_received integer NOT NULL DEFAULT 0",
+        "line_status text NOT NULL DEFAULT 'open'::text",
+        "comp_fob numeric",
+        "comp_lcl numeric",
+        "comp_import_duty numeric",
+        "import_duty_rate numeric",
+        "comp_qa numeric",
+        "comp_china_3pl numeric",
+        "comp_freight_dock numeric",
+        "comp_photos numeric",
+        "comp_bond_fee numeric",
+        "comp_amz_location_fee numeric",
+        "comp_azus_storage numeric",
+        "comp_packaging_allocated numeric",
+        "landed_cost numeric",
+        "landed_cost_currency character",
+        "notes text",
+        "created_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "po_line_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_po_lines_committed ON brain.purchase_order_lines USING btree (ean, serves_region) WHERE ((line_type = 'product'::text) AND (line_status = ANY (ARRAY['open'::text, 'partial'::text])))",
+        "CREATE INDEX idx_po_lines_ean ON brain.purchase_order_lines USING btree (ean) WHERE (ean IS NOT NULL)",
+        "CREATE INDEX idx_po_lines_packages ON brain.purchase_order_lines USING btree (packages_line_id) WHERE (packages_line_id IS NOT NULL)",
+        "CREATE INDEX idx_po_lines_po ON brain.purchase_order_lines USING btree (po_id)",
+        "CREATE UNIQUE INDEX po_lines_line_no_unique ON brain.purchase_order_lines USING btree (po_id, line_no)",
+        "CREATE UNIQUE INDEX po_lines_natural_key ON brain.purchase_order_lines USING btree (po_id, ean, destination, line_type)",
+        "CREATE UNIQUE INDEX purchase_order_lines_pkey ON brain.purchase_order_lines USING btree (po_line_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.purchase_order_status_history": {
+      "columns": [
+        "history_id uuid NOT NULL DEFAULT gen_random_uuid()",
+        "po_id uuid NOT NULL",
+        "from_status text",
+        "to_status text NOT NULL",
+        "changed_at timestamp with time zone NOT NULL DEFAULT now()",
+        "change_source text"
+      ],
+      "primaryKey": [
+        "history_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_po_status_history_po ON brain.purchase_order_status_history USING btree (po_id, changed_at DESC)",
+        "CREATE UNIQUE INDEX purchase_order_status_history_pkey ON brain.purchase_order_status_history USING btree (history_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.purchase_orders": {
+      "columns": [
+        "po_id uuid NOT NULL DEFAULT gen_random_uuid()",
+        "po_number text NOT NULL",
+        "supplier_id text NOT NULL",
+        "status text NOT NULL DEFAULT 'draft'::text",
+        "currency character NOT NULL",
+        "order_date date",
+        "expected_ship_date date",
+        "actual_ship_date date",
+        "expected_arrival_date date",
+        "actual_arrival_date date",
+        "payment_terms text",
+        "total_value numeric",
+        "deposit_amount numeric",
+        "balance_amount numeric",
+        "payment_status text NOT NULL DEFAULT 'unpaid'::text",
+        "deposit_paid_at date",
+        "balance_paid_at date",
+        "xero_bill_id text",
+        "xero_last_synced_at timestamp with time zone",
+        "source_system text NOT NULL DEFAULT 'operator_csv'::text",
+        "source_ref text",
+        "notes text",
+        "created_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "po_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_po_expected_arrival ON brain.purchase_orders USING btree (expected_arrival_date) WHERE (status <> ALL (ARRAY['received'::text, 'closed'::text, 'cancelled'::text]))",
+        "CREATE INDEX idx_po_open ON brain.purchase_orders USING btree (status) WHERE (status <> ALL (ARRAY['received'::text, 'closed'::text, 'cancelled'::text]))",
+        "CREATE INDEX idx_po_status ON brain.purchase_orders USING btree (status)",
+        "CREATE INDEX idx_po_supplier ON brain.purchase_orders USING btree (supplier_id)",
+        "CREATE UNIQUE INDEX purchase_orders_pkey ON brain.purchase_orders USING btree (po_id)",
+        "CREATE UNIQUE INDEX purchase_orders_po_number_key ON brain.purchase_orders USING btree (po_number)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.revenue_forecast": {
+      "columns": [
+        "forecast_month date NOT NULL",
+        "market text NOT NULL",
+        "currency_code text NOT NULL",
+        "fx_to_gbp numeric NOT NULL",
+        "revenue_gbp numeric NOT NULL",
+        "source_rev text NOT NULL DEFAULT 'rev3'::text",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "forecast_month",
+        "market",
+        "source_rev"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX revenue_forecast_pkey ON brain.revenue_forecast USING btree (forecast_month, market, source_rev)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.sales_traffic_daily": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "metric_date date NOT NULL",
+        "parent_asin text NOT NULL",
+        "child_asin text NOT NULL",
+        "sku text",
+        "currency_code character NOT NULL",
+        "ordered_product_sales numeric NOT NULL DEFAULT 0",
+        "ordered_product_sales_b2b numeric NOT NULL DEFAULT 0",
+        "units_ordered integer NOT NULL DEFAULT 0",
+        "units_ordered_b2b integer NOT NULL DEFAULT 0",
+        "total_order_items integer NOT NULL DEFAULT 0",
+        "total_order_items_b2b integer NOT NULL DEFAULT 0",
+        "sessions integer NOT NULL DEFAULT 0",
+        "sessions_b2b integer NOT NULL DEFAULT 0",
+        "browser_sessions integer NOT NULL DEFAULT 0",
+        "browser_sessions_b2b integer NOT NULL DEFAULT 0",
+        "mobile_app_sessions integer NOT NULL DEFAULT 0",
+        "mobile_app_sessions_b2b integer NOT NULL DEFAULT 0",
+        "page_views integer NOT NULL DEFAULT 0",
+        "page_views_b2b integer NOT NULL DEFAULT 0",
+        "browser_page_views integer NOT NULL DEFAULT 0",
+        "browser_page_views_b2b integer NOT NULL DEFAULT 0",
+        "mobile_app_page_views integer NOT NULL DEFAULT 0",
+        "mobile_app_page_views_b2b integer NOT NULL DEFAULT 0",
+        "buy_box_percentage numeric",
+        "buy_box_percentage_b2b numeric",
+        "unit_session_percentage numeric",
+        "unit_session_percentage_b2b numeric",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "marketplace_id",
+        "metric_date",
+        "child_asin"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_st_daily_date ON brain.sales_traffic_daily USING btree (metric_date DESC)",
+        "CREATE INDEX idx_st_daily_marketplace_date ON brain.sales_traffic_daily USING btree (marketplace_id, metric_date DESC)",
+        "CREATE INDEX idx_st_daily_parent_asin_date ON brain.sales_traffic_daily USING btree (parent_asin, metric_date DESC)",
+        "CREATE INDEX idx_st_daily_sku_date ON brain.sales_traffic_daily USING btree (sku, metric_date DESC) WHERE (sku IS NOT NULL)",
+        "CREATE UNIQUE INDEX sales_traffic_daily_pkey ON brain.sales_traffic_daily USING btree (marketplace_id, metric_date, child_asin)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.search_query_performance": {
+      "columns": [
+        "period_type text NOT NULL",
+        "period_start date NOT NULL",
+        "period_end date NOT NULL",
+        "asin text NOT NULL",
+        "search_query text NOT NULL",
+        "search_query_score numeric",
+        "search_query_volume bigint",
+        "impressions bigint",
+        "clicks bigint",
+        "cart_adds bigint",
+        "purchases bigint",
+        "impression_share numeric",
+        "click_share numeric",
+        "cart_add_share numeric",
+        "purchase_share numeric",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "marketplace_id text NOT NULL"
+      ],
+      "primaryKey": [
+        "period_type",
+        "period_start",
+        "marketplace_id",
+        "asin",
+        "search_query"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX search_query_performance_pkey ON brain.search_query_performance USING btree (period_type, period_start, marketplace_id, asin, search_query)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.settlement_lines": {
+      "columns": [
+        "settlement_id text NOT NULL",
+        "line_hash text NOT NULL",
+        "transaction_type text",
+        "posted_date timestamp with time zone",
+        "amazon_order_id text",
+        "sku text",
+        "description text",
+        "amount numeric",
+        "currency_code character",
+        "raw_id bigint"
+      ],
+      "primaryKey": [
+        "settlement_id",
+        "line_hash"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_settlement_lines_order ON brain.settlement_lines USING btree (amazon_order_id) WHERE (amazon_order_id IS NOT NULL)",
+        "CREATE UNIQUE INDEX settlement_lines_pkey ON brain.settlement_lines USING btree (settlement_id, line_hash)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.settlements": {
+      "columns": [
+        "settlement_id text NOT NULL",
+        "marketplace_id text NOT NULL",
+        "settlement_start_date timestamp with time zone NOT NULL",
+        "settlement_end_date timestamp with time zone NOT NULL",
+        "deposit_date timestamp with time zone",
+        "total_amount numeric NOT NULL",
+        "currency_code character NOT NULL",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "settlement_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX settlements_pkey ON brain.settlements USING btree (settlement_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.shopify_inventory_levels": {
+      "columns": [
+        "snapshot_at timestamp with time zone NOT NULL",
+        "location_id bigint NOT NULL",
+        "inventory_item_id bigint NOT NULL",
+        "available integer",
+        "raw_id bigint"
+      ],
+      "primaryKey": [
+        "snapshot_at",
+        "location_id",
+        "inventory_item_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX shopify_inventory_levels_pkey ON brain.shopify_inventory_levels USING btree (snapshot_at, location_id, inventory_item_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.shopify_line_items": {
+      "columns": [
+        "order_id bigint NOT NULL",
+        "line_item_id bigint NOT NULL",
+        "product_id bigint",
+        "variant_id bigint",
+        "sku text",
+        "title text",
+        "variant_title text",
+        "vendor text",
+        "quantity integer NOT NULL",
+        "price numeric",
+        "total_discount numeric",
+        "fulfillment_status text",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "order_id",
+        "line_item_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_shopify_line_items_sku ON brain.shopify_line_items USING btree (sku) WHERE (sku IS NOT NULL)",
+        "CREATE UNIQUE INDEX shopify_line_items_pkey ON brain.shopify_line_items USING btree (order_id, line_item_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.shopify_orders": {
+      "columns": [
+        "store_domain text NOT NULL",
+        "order_id bigint NOT NULL",
+        "name text",
+        "created_at timestamp with time zone NOT NULL",
+        "updated_at_shopify timestamp with time zone",
+        "processed_at timestamp with time zone",
+        "cancelled_at timestamp with time zone",
+        "closed_at timestamp with time zone",
+        "financial_status text",
+        "fulfillment_status text",
+        "currency_code character NOT NULL",
+        "presentment_currency character",
+        "subtotal_price numeric",
+        "total_discounts numeric",
+        "total_shipping numeric",
+        "total_tax numeric",
+        "total_price numeric",
+        "customer_id bigint",
+        "ship_to_country character",
+        "ship_to_state text",
+        "ship_to_city text",
+        "ship_to_zip text",
+        "tags text[]",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "store_domain",
+        "order_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_shopify_orders_created ON brain.shopify_orders USING btree (created_at DESC)",
+        "CREATE INDEX idx_shopify_orders_updated ON brain.shopify_orders USING btree (updated_at_shopify DESC)",
+        "CREATE UNIQUE INDEX shopify_orders_pkey ON brain.shopify_orders USING btree (store_domain, order_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.shopify_products": {
+      "columns": [
+        "store_domain text NOT NULL",
+        "product_id bigint NOT NULL",
+        "title text",
+        "handle text",
+        "product_type text",
+        "vendor text",
+        "status text",
+        "tags text[]",
+        "body_html text",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "store_domain",
+        "product_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX shopify_products_pkey ON brain.shopify_products USING btree (store_domain, product_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.shopify_variants": {
+      "columns": [
+        "product_id bigint NOT NULL",
+        "variant_id bigint NOT NULL",
+        "sku text",
+        "barcode text",
+        "title text",
+        "price numeric",
+        "compare_at_price numeric",
+        "inventory_quantity integer",
+        "weight_grams numeric",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "product_id",
+        "variant_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_shopify_variants_sku ON brain.shopify_variants USING btree (sku) WHERE (sku IS NOT NULL)",
+        "CREATE UNIQUE INDEX shopify_variants_pkey ON brain.shopify_variants USING btree (product_id, variant_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.sku_duty_layer": {
+      "columns": [
+        "layer_id bigint NOT NULL",
+        "ean text NOT NULL",
+        "region text NOT NULL DEFAULT 'na'::text",
+        "import_date date NOT NULL",
+        "units integer NOT NULL",
+        "customs_value_gbp numeric",
+        "hs_code text",
+        "origin text",
+        "duty_rate_locked numeric",
+        "duty_per_unit_gbp numeric",
+        "basis text NOT NULL DEFAULT 'modelled'::text",
+        "source_po_line_id uuid",
+        "created_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "layer_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_sku_duty_layer_ean ON brain.sku_duty_layer USING btree (ean, import_date)",
+        "CREATE UNIQUE INDEX sku_duty_layer_pkey ON brain.sku_duty_layer USING btree (layer_id)",
+        "CREATE UNIQUE INDEX sku_duty_layer_source_po_line_id_key ON brain.sku_duty_layer USING btree (source_po_line_id)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.sku_landed_cost": {
+      "columns": [
+        "ean text NOT NULL",
+        "region text NOT NULL",
+        "landed_cost numeric NOT NULL",
+        "landed_cost_currency character NOT NULL",
+        "as_of_date date NOT NULL",
+        "source_po_id uuid",
+        "source_po_line_id uuid",
+        "created_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "ean",
+        "region"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX sku_landed_cost_pkey ON brain.sku_landed_cost USING btree (ean, region)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.sku_master": {
+      "columns": [
+        "sku_master_id uuid NOT NULL DEFAULT gen_random_uuid()",
+        "asin text",
+        "seller_sku text",
+        "ean text NOT NULL",
+        "brand text NOT NULL",
+        "supplier_id text",
+        "moq integer",
+        "lead_time_days integer",
+        "cogs_landed numeric",
+        "cogs_currency character DEFAULT 'GBP'::bpchar",
+        "fba_fee numeric",
+        "launched date",
+        "status text NOT NULL DEFAULT 'active'::text",
+        "marketplace text",
+        "parent_asin text",
+        "notes text",
+        "created_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()",
+        "units_per_case integer",
+        "units_per_case_source text",
+        "carton_length_cm numeric",
+        "carton_width_cm numeric",
+        "carton_height_cm numeric",
+        "carton_weight_kg numeric",
+        "us_inbound_box_cost_gbp numeric",
+        "us_inbound_billed_weight_kg numeric",
+        "us_inbound_per_unit_gbp numeric",
+        "us_inbound_method text",
+        "hs_code_us text",
+        "hs_code_uk text",
+        "hs_code_source text",
+        "country_of_origin text",
+        "customs_value_usd numeric"
+      ],
+      "primaryKey": [
+        "sku_master_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_sku_master_asin ON brain.sku_master USING btree (asin) WHERE (asin IS NOT NULL)",
+        "CREATE INDEX idx_sku_master_brand ON brain.sku_master USING btree (brand)",
+        "CREATE INDEX idx_sku_master_parent_asin ON brain.sku_master USING btree (parent_asin) WHERE (parent_asin IS NOT NULL)",
+        "CREATE INDEX idx_sku_master_seller_sku ON brain.sku_master USING btree (seller_sku) WHERE (seller_sku IS NOT NULL)",
+        "CREATE INDEX idx_sku_master_status ON brain.sku_master USING btree (status)",
+        "CREATE INDEX idx_sku_master_supplier ON brain.sku_master USING btree (supplier_id) WHERE (supplier_id IS NOT NULL)",
+        "CREATE UNIQUE INDEX sku_master_ean_key ON brain.sku_master USING btree (ean)",
+        "CREATE UNIQUE INDEX sku_master_pkey ON brain.sku_master USING btree (sku_master_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.subscribe_save_offers": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "offer_id text NOT NULL",
+        "snapshot_date date NOT NULL",
+        "asin text",
+        "sku text",
+        "is_active boolean",
+        "eligibility_status text",
+        "discount_percent numeric",
+        "metrics jsonb",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "marketplace_id",
+        "offer_id",
+        "snapshot_date"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX subscribe_save_offers_pkey ON brain.subscribe_save_offers USING btree (marketplace_id, offer_id, snapshot_date)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.supplier_master": {
+      "columns": [
+        "supplier_id text NOT NULL",
+        "name text NOT NULL",
+        "country text",
+        "city text",
+        "factory_or_trader text",
+        "moq integer",
+        "lead_time_days integer",
+        "payment_terms text",
+        "incoterms text",
+        "currency character",
+        "since_month text",
+        "status text NOT NULL DEFAULT 'active'::text",
+        "notes text",
+        "created_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "supplier_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_supplier_master_country ON brain.supplier_master USING btree (country)",
+        "CREATE INDEX idx_supplier_master_name ON brain.supplier_master USING btree (name)",
+        "CREATE INDEX idx_supplier_master_status ON brain.supplier_master USING btree (status)",
+        "CREATE UNIQUE INDEX supplier_master_pkey ON brain.supplier_master USING btree (supplier_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.tariff_overlay": {
+      "columns": [
+        "programme text NOT NULL",
+        "origin_country text NOT NULL",
+        "hs_prefix text NOT NULL DEFAULT ''::text",
+        "add_pct numeric NOT NULL",
+        "is_exclusion boolean NOT NULL DEFAULT false",
+        "effective_from date NOT NULL DEFAULT CURRENT_DATE",
+        "effective_to date",
+        "legal_ref text",
+        "source text",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "programme",
+        "origin_country",
+        "hs_prefix",
+        "effective_from"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_tariff_overlay_lookup ON brain.tariff_overlay USING btree (origin_country, hs_prefix)",
+        "CREATE UNIQUE INDEX tariff_overlay_pkey ON brain.tariff_overlay USING btree (programme, origin_country, hs_prefix, effective_from)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.tiktok_ads_daily": {
+      "columns": [
+        "metric_date date NOT NULL",
+        "advertiser_id text NOT NULL",
+        "campaign_id text NOT NULL",
+        "adgroup_id text NOT NULL DEFAULT ''::text",
+        "ad_id text NOT NULL DEFAULT ''::text",
+        "impressions bigint NOT NULL DEFAULT 0",
+        "clicks bigint NOT NULL DEFAULT 0",
+        "spend numeric NOT NULL DEFAULT 0",
+        "conversions bigint NOT NULL DEFAULT 0",
+        "conversion_value numeric NOT NULL DEFAULT 0",
+        "currency_code character",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "metric_date",
+        "campaign_id",
+        "adgroup_id",
+        "ad_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX tiktok_ads_daily_pkey ON brain.tiktok_ads_daily USING btree (metric_date, campaign_id, adgroup_id, ad_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.tiktok_order_line_items": {
+      "columns": [
+        "order_id text NOT NULL",
+        "line_item_id text NOT NULL",
+        "product_id text",
+        "sku_id text",
+        "seller_sku text",
+        "product_name text",
+        "sku_name text",
+        "sku_image_url text",
+        "sku_unit_original_price numeric",
+        "sku_unit_seller_discount numeric",
+        "sku_unit_platform_discount numeric",
+        "sale_price numeric",
+        "currency_code character",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "order_id",
+        "line_item_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_tt_line_items_product ON brain.tiktok_order_line_items USING btree (product_id) WHERE (product_id IS NOT NULL)",
+        "CREATE INDEX idx_tt_line_items_seller_sku ON brain.tiktok_order_line_items USING btree (seller_sku) WHERE (seller_sku IS NOT NULL)",
+        "CREATE UNIQUE INDEX tiktok_order_line_items_pkey ON brain.tiktok_order_line_items USING btree (order_id, line_item_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.tiktok_orders": {
+      "columns": [
+        "shop_id text NOT NULL",
+        "order_id text NOT NULL",
+        "create_time timestamp with time zone NOT NULL",
+        "update_time timestamp with time zone",
+        "paid_time timestamp with time zone",
+        "order_status text",
+        "fulfillment_type text",
+        "payment_method_name text",
+        "currency_code character NOT NULL",
+        "sub_total numeric",
+        "shipping_fee numeric",
+        "seller_discount numeric",
+        "platform_discount numeric",
+        "payment_total numeric",
+        "tax_amount numeric",
+        "buyer_uid text",
+        "ship_to_country character",
+        "ship_to_state text",
+        "ship_to_city text",
+        "ship_to_zip text",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "shop_id",
+        "order_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_tt_orders_create_time ON brain.tiktok_orders USING btree (create_time DESC)",
+        "CREATE UNIQUE INDEX tiktok_orders_pkey ON brain.tiktok_orders USING btree (shop_id, order_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.tiktok_products": {
+      "columns": [
+        "shop_id text NOT NULL",
+        "product_id text NOT NULL",
+        "title text",
+        "description text",
+        "status text",
+        "category_id text",
+        "brand_id text",
+        "skus jsonb",
+        "images jsonb",
+        "raw_id bigint",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "shop_id",
+        "product_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX tiktok_products_pkey ON brain.tiktok_products USING btree (shop_id, product_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.us_import_duty_rate": {
+      "columns": [
+        "hs_code text NOT NULL",
+        "base_pct numeric",
+        "section_301_pct numeric",
+        "reciprocal_pct numeric",
+        "total_pct numeric NOT NULL",
+        "effective_from date NOT NULL DEFAULT '2025-01-01'::date",
+        "notes text",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "hs_code",
+        "effective_from"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX us_import_duty_rate_pkey ON brain.us_import_duty_rate USING btree (hs_code, effective_from)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.warehouse_inventory_snapshot": {
+      "columns": [
+        "snapshot_date date NOT NULL",
+        "warehouse_code text NOT NULL",
+        "ean text NOT NULL",
+        "asin text",
+        "seller_sku text",
+        "product_name text",
+        "on_hand_quantity integer NOT NULL DEFAULT 0",
+        "available_quantity integer NOT NULL DEFAULT 0",
+        "reserved_quantity integer NOT NULL DEFAULT 0",
+        "inbound_quantity integer NOT NULL DEFAULT 0",
+        "source_file text",
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "snapshot_date",
+        "warehouse_code",
+        "ean"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_wh_inv_asin ON brain.warehouse_inventory_snapshot USING btree (asin, warehouse_code, snapshot_date DESC) WHERE (asin IS NOT NULL)",
+        "CREATE INDEX idx_wh_inv_snapshot ON brain.warehouse_inventory_snapshot USING btree (snapshot_date DESC)",
+        "CREATE UNIQUE INDEX warehouse_inventory_snapshot_pkey ON brain.warehouse_inventory_snapshot USING btree (snapshot_date, warehouse_code, ean)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.xero_accounts": {
+      "columns": [
+        "account_id text NOT NULL",
+        "code text",
+        "name text NOT NULL",
+        "type text NOT NULL",
+        "statement_type text NOT NULL",
+        "tax_type text",
+        "status text NOT NULL DEFAULT 'ACTIVE'::text",
+        "is_capitalised boolean NOT NULL DEFAULT false",
+        "synced_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "account_id"
+      ],
+      "indexes": [
+        "CREATE INDEX xero_accounts_code ON brain.xero_accounts USING btree (code)",
+        "CREATE INDEX xero_accounts_type ON brain.xero_accounts USING btree (type)",
+        "CREATE UNIQUE INDEX xero_accounts_pkey ON brain.xero_accounts USING btree (account_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.xero_bank_txns": {
+      "columns": [
+        "xero_transaction_id text NOT NULL",
+        "date date NOT NULL",
+        "type text NOT NULL",
+        "status text NOT NULL",
+        "account_id text",
+        "account_code text",
+        "contact_name text",
+        "reference text",
+        "amount numeric NOT NULL",
+        "currency_code text NOT NULL DEFAULT 'GBP'::text",
+        "is_reconciled boolean NOT NULL DEFAULT false",
+        "line_items jsonb",
+        "synced_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "xero_transaction_id"
+      ],
+      "indexes": [
+        "CREATE INDEX xero_bank_txns_date ON brain.xero_bank_txns USING btree (date DESC)",
+        "CREATE INDEX xero_bank_txns_unreconciled ON brain.xero_bank_txns USING btree (is_reconciled) WHERE (is_reconciled = false)",
+        "CREATE UNIQUE INDEX xero_bank_txns_pkey ON brain.xero_bank_txns USING btree (xero_transaction_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.xero_invoices": {
+      "columns": [
+        "xero_invoice_id text NOT NULL",
+        "type text NOT NULL",
+        "invoice_number text",
+        "date date",
+        "due_date date",
+        "status text NOT NULL",
+        "contact_name text",
+        "sub_total numeric",
+        "total_tax numeric",
+        "total numeric",
+        "amount_due numeric",
+        "currency_code text NOT NULL DEFAULT 'GBP'::text",
+        "is_capitalised boolean NOT NULL DEFAULT false",
+        "capitalised_amount numeric NOT NULL DEFAULT 0",
+        "line_items jsonb",
+        "synced_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "xero_invoice_id"
+      ],
+      "indexes": [
+        "CREATE INDEX xero_invoices_capitalised ON brain.xero_invoices USING btree (is_capitalised) WHERE (is_capitalised = true)",
+        "CREATE INDEX xero_invoices_due_date ON brain.xero_invoices USING btree (due_date) WHERE (status = 'AUTHORISED'::text)",
+        "CREATE INDEX xero_invoices_type_date ON brain.xero_invoices USING btree (type, date DESC)",
+        "CREATE UNIQUE INDEX xero_invoices_pkey ON brain.xero_invoices USING btree (xero_invoice_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "brain.xero_payments": {
+      "columns": [
+        "xero_payment_id text NOT NULL",
+        "date date",
+        "amount numeric",
+        "payment_type text",
+        "status text",
+        "account_id text",
+        "account_code text",
+        "invoice_id text",
+        "invoice_number text",
+        "invoice_type text",
+        "contact_name text",
+        "currency_code text",
+        "is_reconciled boolean",
+        "reference text",
+        "synced_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "xero_payment_id"
+      ],
+      "indexes": [
+        "CREATE INDEX xero_payments_date_idx ON brain.xero_payments USING btree (date)",
+        "CREATE INDEX xero_payments_dir_idx ON brain.xero_payments USING btree (invoice_type, status)",
+        "CREATE UNIQUE INDEX xero_payments_pkey ON brain.xero_payments USING btree (xero_payment_id)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "brain.xero_tax_rates": {
+      "columns": [
+        "tax_type text NOT NULL",
+        "name text NOT NULL",
+        "effective_rate numeric",
+        "status text NOT NULL DEFAULT 'ACTIVE'::text",
+        "synced_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "tax_type"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX xero_tax_rates_pkey ON brain.xero_tax_rates USING btree (tax_type)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.ads_profile_marketplace": {
+      "columns": [
+        "profile_id text NOT NULL",
+        "marketplace_id text NOT NULL",
+        "country_code text",
+        "currency_code text",
+        "account_label text",
+        "note text",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "profile_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX ads_profile_marketplace_pkey ON meta.ads_profile_marketplace USING btree (profile_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.ads_pull_marker": {
+      "columns": [
+        "profile_id text NOT NULL",
+        "metric_date date NOT NULL",
+        "ad_product text NOT NULL",
+        "rows_ingested integer NOT NULL DEFAULT 0",
+        "pulled_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "profile_id",
+        "metric_date",
+        "ad_product"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX ads_pull_marker_pkey ON meta.ads_pull_marker USING btree (profile_id, metric_date, ad_product)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.config": {
+      "columns": [
+        "id integer NOT NULL DEFAULT 1",
+        "operator_name text",
+        "operator_email text",
+        "reporting_currency character NOT NULL DEFAULT 'USD'::bpchar",
+        "rollup_timezone text NOT NULL DEFAULT 'America/Los_Angeles'::text",
+        "backfill_months_default integer NOT NULL DEFAULT 24",
+        "installed_at timestamp with time zone NOT NULL DEFAULT now()",
+        "notes text"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX config_pkey ON meta.config USING btree (id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.connection": {
+      "columns": [
+        "connection_id uuid NOT NULL DEFAULT gen_random_uuid()",
+        "source text NOT NULL",
+        "label text NOT NULL",
+        "region text",
+        "marketplace_ids text[]",
+        "auth_method text NOT NULL DEFAULT 'lwa_refresh_token'::text",
+        "refresh_token_hash text",
+        "expires_at timestamp with time zone",
+        "status text NOT NULL DEFAULT 'pending'::text",
+        "last_health_check_at timestamp with time zone",
+        "last_health_check_ok boolean",
+        "created_at timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "connection_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_connection_source_status ON meta.connection USING btree (source, status)",
+        "CREATE UNIQUE INDEX connection_pkey ON meta.connection USING btree (connection_id)",
+        "CREATE UNIQUE INDEX connection_source_label_key ON meta.connection USING btree (source, label)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.fx_rates": {
+      "columns": [
+        "rate_date date NOT NULL",
+        "base_currency character NOT NULL",
+        "quote_currency character NOT NULL",
+        "rate numeric NOT NULL",
+        "source text NOT NULL DEFAULT 'manual'::text",
+        "fetched_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "rate_date",
+        "base_currency",
+        "quote_currency"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_fx_rates_quote_date ON meta.fx_rates USING btree (quote_currency, rate_date DESC)",
+        "CREATE UNIQUE INDEX fx_rates_pkey ON meta.fx_rates USING btree (rate_date, base_currency, quote_currency)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.gdrive_watch_state": {
+      "columns": [
+        "connection_id uuid NOT NULL",
+        "current_page_token text NOT NULL",
+        "folder_allowlist text[]",
+        "last_full_resync_at timestamp with time zone",
+        "updated_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "connection_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX gdrive_watch_state_pkey ON meta.gdrive_watch_state USING btree (connection_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.marketplace": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "region text NOT NULL",
+        "country_code character NOT NULL",
+        "country_name text NOT NULL",
+        "native_currency character NOT NULL",
+        "accounting_timezone text NOT NULL",
+        "seller_central_url text"
+      ],
+      "primaryKey": [
+        "marketplace_id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX marketplace_pkey ON meta.marketplace USING btree (marketplace_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.migration_history": {
+      "columns": [
+        "id integer NOT NULL DEFAULT nextval('meta.migration_history_id_seq'::regclass)",
+        "filename text NOT NULL",
+        "checksum text",
+        "applied_at timestamp with time zone NOT NULL DEFAULT now()",
+        "applied_by text NOT NULL DEFAULT CURRENT_USER"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX migration_history_filename_key ON meta.migration_history USING btree (filename)",
+        "CREATE UNIQUE INDEX migration_history_pkey ON meta.migration_history USING btree (id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.report_catalog": {
+      "columns": [
+        "metric_name text NOT NULL",
+        "canonical_source text NOT NULL",
+        "canonical_identifier text NOT NULL",
+        "landing_table text",
+        "refresh_cadence text NOT NULL",
+        "typical_lag text",
+        "activated_in_v1 boolean NOT NULL DEFAULT false",
+        "notes text"
+      ],
+      "primaryKey": [
+        "metric_name"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX report_catalog_pkey ON meta.report_catalog USING btree (metric_name)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.report_fatal_marker": {
+      "columns": [
+        "object text NOT NULL",
+        "marketplace_id text NOT NULL",
+        "asin text NOT NULL",
+        "period_type text NOT NULL",
+        "period_start date NOT NULL",
+        "reason text NOT NULL",
+        "first_seen_at timestamp with time zone NOT NULL DEFAULT now()",
+        "last_seen_at timestamp with time zone NOT NULL DEFAULT now()",
+        "fail_count integer NOT NULL DEFAULT 1"
+      ],
+      "primaryKey": [
+        "object",
+        "marketplace_id",
+        "asin",
+        "period_type",
+        "period_start"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_report_fatal_marker_by_object_market ON meta.report_fatal_marker USING btree (object, marketplace_id)",
+        "CREATE UNIQUE INDEX report_fatal_marker_pkey ON meta.report_fatal_marker USING btree (object, marketplace_id, asin, period_type, period_start)"
+      ],
+      "policies": [],
+      "rlsEnabled": false
+    },
+    "meta.sync_log": {
+      "columns": [
+        "log_id bigint NOT NULL DEFAULT nextval('meta.sync_log_log_id_seq'::regclass)",
+        "sync_run_id uuid",
+        "logged_at timestamp with time zone NOT NULL DEFAULT now()",
+        "level text NOT NULL",
+        "message text NOT NULL",
+        "payload jsonb"
+      ],
+      "primaryKey": [
+        "log_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_sync_log_level_logged ON meta.sync_log USING btree (level, logged_at DESC) WHERE (level = ANY (ARRAY['warn'::text, 'error'::text]))",
+        "CREATE INDEX idx_sync_log_run_logged ON meta.sync_log USING btree (sync_run_id, logged_at DESC)",
+        "CREATE UNIQUE INDEX sync_log_pkey ON meta.sync_log USING btree (log_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "meta.sync_run": {
+      "columns": [
+        "sync_run_id uuid NOT NULL DEFAULT gen_random_uuid()",
+        "connection_id uuid NOT NULL",
+        "source text NOT NULL",
+        "object text NOT NULL",
+        "mode text NOT NULL",
+        "window_start timestamp with time zone",
+        "window_end timestamp with time zone",
+        "started_at timestamp with time zone NOT NULL DEFAULT now()",
+        "finished_at timestamp with time zone",
+        "status text NOT NULL DEFAULT 'running'::text",
+        "rows_fetched bigint",
+        "rows_upserted bigint",
+        "error_message text",
+        "error_payload jsonb",
+        "next_cursor jsonb",
+        "duration_ms integer"
+      ],
+      "primaryKey": [
+        "sync_run_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_sync_run_connection_started ON meta.sync_run USING btree (connection_id, started_at DESC)",
+        "CREATE INDEX idx_sync_run_object_status ON meta.sync_run USING btree (object, status, started_at DESC)",
+        "CREATE UNIQUE INDEX sync_run_pkey ON meta.sync_run USING btree (sync_run_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "ops.amazon_daily_by_asin": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "metric_date date NOT NULL",
+        "parent_asin text NOT NULL",
+        "child_asin text NOT NULL",
+        "currency_code character NOT NULL",
+        "ordered_product_sales numeric NOT NULL DEFAULT 0",
+        "units_ordered integer NOT NULL DEFAULT 0",
+        "sessions integer NOT NULL DEFAULT 0",
+        "page_views integer NOT NULL DEFAULT 0",
+        "unit_session_percentage numeric",
+        "buy_box_percentage numeric",
+        "computed_at timestamp with time zone NOT NULL DEFAULT now()",
+        "brand text NOT NULL DEFAULT 'unknown'::text"
+      ],
+      "primaryKey": [
+        "marketplace_id",
+        "metric_date",
+        "child_asin"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_ops_amz_asin_brand ON ops.amazon_daily_by_asin USING btree (brand, metric_date DESC)",
+        "CREATE INDEX idx_ops_amz_asin_date_revenue ON ops.amazon_daily_by_asin USING btree (metric_date DESC, ordered_product_sales DESC)",
+        "CREATE INDEX idx_ops_amz_asin_parent ON ops.amazon_daily_by_asin USING btree (parent_asin, metric_date DESC)",
+        "CREATE UNIQUE INDEX amazon_daily_by_asin_pkey ON ops.amazon_daily_by_asin USING btree (marketplace_id, metric_date, child_asin)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "ops.amazon_daily_by_brand": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "metric_date date NOT NULL",
+        "brand text NOT NULL",
+        "currency_code character NOT NULL",
+        "ordered_product_sales numeric NOT NULL DEFAULT 0",
+        "ordered_product_sales_b2b numeric NOT NULL DEFAULT 0",
+        "units_ordered integer NOT NULL DEFAULT 0",
+        "units_ordered_b2b integer NOT NULL DEFAULT 0",
+        "sessions integer NOT NULL DEFAULT 0",
+        "sessions_b2b integer NOT NULL DEFAULT 0",
+        "page_views integer NOT NULL DEFAULT 0",
+        "page_views_b2b integer NOT NULL DEFAULT 0",
+        "weighted_unit_session_pct numeric",
+        "distinct_asins integer NOT NULL DEFAULT 0",
+        "distinct_skus integer NOT NULL DEFAULT 0",
+        "computed_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "marketplace_id",
+        "metric_date",
+        "brand"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_ops_amz_brand_date ON ops.amazon_daily_by_brand USING btree (metric_date DESC, brand)",
+        "CREATE INDEX idx_ops_amz_brand_revenue ON ops.amazon_daily_by_brand USING btree (metric_date DESC, ordered_product_sales DESC)",
+        "CREATE UNIQUE INDEX amazon_daily_by_brand_pkey ON ops.amazon_daily_by_brand USING btree (marketplace_id, metric_date, brand)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "ops.amazon_daily_summary": {
+      "columns": [
+        "marketplace_id text NOT NULL",
+        "metric_date date NOT NULL",
+        "currency_code character NOT NULL",
+        "ordered_product_sales numeric NOT NULL DEFAULT 0",
+        "ordered_product_sales_b2b numeric NOT NULL DEFAULT 0",
+        "units_ordered integer NOT NULL DEFAULT 0",
+        "units_ordered_b2b integer NOT NULL DEFAULT 0",
+        "sessions integer NOT NULL DEFAULT 0",
+        "sessions_b2b integer NOT NULL DEFAULT 0",
+        "page_views integer NOT NULL DEFAULT 0",
+        "page_views_b2b integer NOT NULL DEFAULT 0",
+        "weighted_unit_session_pct numeric",
+        "distinct_asins integer NOT NULL DEFAULT 0",
+        "distinct_skus integer NOT NULL DEFAULT 0",
+        "computed_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "marketplace_id",
+        "metric_date"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_ops_amz_daily_date ON ops.amazon_daily_summary USING btree (metric_date DESC)",
+        "CREATE UNIQUE INDEX amazon_daily_summary_pkey ON ops.amazon_daily_summary USING btree (marketplace_id, metric_date)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "ops.balance_sheet_monthly": {
+      "columns": [
+        "id bigint NOT NULL DEFAULT nextval('ops.balance_sheet_monthly_id_seq'::regclass)",
+        "period_month date NOT NULL",
+        "account_code text NOT NULL",
+        "account_name text NOT NULL",
+        "account_type text NOT NULL",
+        "balance numeric NOT NULL DEFAULT 0",
+        "currency_code text NOT NULL DEFAULT 'GBP'::text",
+        "snapped_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        "CREATE INDEX bs_monthly_period ON ops.balance_sheet_monthly USING btree (period_month DESC)",
+        "CREATE UNIQUE INDEX balance_sheet_monthly_pkey ON ops.balance_sheet_monthly USING btree (id)",
+        "CREATE UNIQUE INDEX balance_sheet_monthly_unique ON ops.balance_sheet_monthly USING btree (period_month, account_code)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "ops.decision_log": {
+      "columns": [
+        "id uuid NOT NULL DEFAULT gen_random_uuid()",
+        "skill text NOT NULL",
+        "run_date date NOT NULL",
+        "asin text",
+        "marketplace_id text",
+        "subject text NOT NULL",
+        "recommendation text NOT NULL",
+        "decision text",
+        "decided_by text",
+        "decided_at timestamp with time zone",
+        "shipped_at timestamp with time zone",
+        "outcome_status text",
+        "outcome_note text",
+        "outcome_checked_at timestamp with time zone",
+        "created_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_decision_log_outcome_pending ON ops.decision_log USING btree (shipped_at) WHERE ((outcome_status = 'pending'::text) AND (shipped_at IS NOT NULL))",
+        "CREATE INDEX idx_decision_log_skill_date ON ops.decision_log USING btree (skill, run_date DESC)",
+        "CREATE UNIQUE INDEX decision_log_pkey ON ops.decision_log USING btree (id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "ops.financial_audit_log": {
+      "columns": [
+        "id bigint NOT NULL DEFAULT nextval('ops.financial_audit_log_id_seq'::regclass)",
+        "run_id text NOT NULL",
+        "run_at timestamp with time zone NOT NULL DEFAULT now()",
+        "severity text NOT NULL",
+        "category text NOT NULL",
+        "entity_type text",
+        "entity_id text",
+        "description text NOT NULL",
+        "recommended_action text",
+        "resolved boolean NOT NULL DEFAULT false",
+        "resolved_at timestamp with time zone"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        "CREATE INDEX audit_log_open ON ops.financial_audit_log USING btree (resolved, severity) WHERE (resolved = false)",
+        "CREATE INDEX audit_log_run ON ops.financial_audit_log USING btree (run_at DESC)",
+        "CREATE UNIQUE INDEX financial_audit_log_pkey ON ops.financial_audit_log USING btree (id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "ops.pnl_monthly": {
+      "columns": [
+        "id bigint NOT NULL DEFAULT nextval('ops.pnl_monthly_id_seq'::regclass)",
+        "period_month date NOT NULL",
+        "account_code text NOT NULL",
+        "account_name text NOT NULL",
+        "account_type text NOT NULL",
+        "amount numeric NOT NULL DEFAULT 0",
+        "currency_code text NOT NULL DEFAULT 'GBP'::text",
+        "snapped_at timestamp with time zone NOT NULL DEFAULT now()"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        "CREATE INDEX pnl_monthly_period ON ops.pnl_monthly USING btree (period_month DESC)",
+        "CREATE UNIQUE INDEX pnl_monthly_pkey ON ops.pnl_monthly USING btree (id)",
+        "CREATE UNIQUE INDEX pnl_monthly_unique ON ops.pnl_monthly USING btree (period_month, account_code)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "raw.google_drive_payload": {
+      "columns": [
+        "raw_id bigint NOT NULL DEFAULT nextval('raw.google_drive_payload_raw_id_seq'::regclass)",
+        "connection_id uuid NOT NULL",
+        "sync_run_id uuid",
+        "endpoint text NOT NULL",
+        "request_params jsonb",
+        "response_payload jsonb NOT NULL",
+        "fetched_at timestamp with time zone NOT NULL DEFAULT now()",
+        "parsed_at timestamp with time zone",
+        "parse_error text"
+      ],
+      "primaryKey": [
+        "raw_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_raw_google_drive_endpoint_fetched ON raw.google_drive_payload USING btree (endpoint, fetched_at DESC)",
+        "CREATE UNIQUE INDEX google_drive_payload_pkey ON raw.google_drive_payload USING btree (raw_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "raw.shopify_payload": {
+      "columns": [
+        "raw_id bigint NOT NULL DEFAULT nextval('raw.shopify_payload_raw_id_seq'::regclass)",
+        "connection_id uuid NOT NULL",
+        "sync_run_id uuid",
+        "endpoint text NOT NULL",
+        "request_params jsonb",
+        "response_payload jsonb NOT NULL",
+        "fetched_at timestamp with time zone NOT NULL DEFAULT now()",
+        "parsed_at timestamp with time zone",
+        "parse_error text"
+      ],
+      "primaryKey": [
+        "raw_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_raw_shopify_endpoint_fetched ON raw.shopify_payload USING btree (endpoint, fetched_at DESC)",
+        "CREATE UNIQUE INDEX shopify_payload_pkey ON raw.shopify_payload USING btree (raw_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "raw.sp_api_event": {
+      "columns": [
+        "raw_id bigint NOT NULL DEFAULT nextval('raw.sp_api_event_raw_id_seq'::regclass)",
+        "connection_id uuid NOT NULL",
+        "sync_run_id uuid",
+        "endpoint text NOT NULL",
+        "request_params jsonb",
+        "response_payload jsonb NOT NULL",
+        "next_token text",
+        "fetched_at timestamp with time zone NOT NULL DEFAULT now()",
+        "parsed_at timestamp with time zone",
+        "parse_error text"
+      ],
+      "primaryKey": [
+        "raw_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_raw_sp_api_event_endpoint_fetched ON raw.sp_api_event USING btree (endpoint, fetched_at DESC)",
+        "CREATE INDEX idx_raw_sp_api_event_unparsed ON raw.sp_api_event USING btree (endpoint, fetched_at) WHERE (parsed_at IS NULL)",
+        "CREATE UNIQUE INDEX sp_api_event_pkey ON raw.sp_api_event USING btree (raw_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "raw.sp_api_report": {
+      "columns": [
+        "raw_id bigint NOT NULL DEFAULT nextval('raw.sp_api_report_raw_id_seq'::regclass)",
+        "connection_id uuid NOT NULL",
+        "sync_run_id uuid",
+        "report_type text NOT NULL",
+        "report_id text NOT NULL",
+        "document_id text",
+        "marketplace_ids text[]",
+        "data_start_time timestamp with time zone",
+        "data_end_time timestamp with time zone",
+        "processing_status text",
+        "payload jsonb NOT NULL",
+        "payload_checksum text",
+        "payload_bytes integer",
+        "fetched_at timestamp with time zone NOT NULL DEFAULT now()",
+        "parsed_at timestamp with time zone",
+        "parse_error text"
+      ],
+      "primaryKey": [
+        "raw_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_raw_sp_api_report_type_window ON raw.sp_api_report USING btree (report_type, data_start_time, data_end_time)",
+        "CREATE INDEX idx_raw_sp_api_report_unparsed ON raw.sp_api_report USING btree (report_type, fetched_at) WHERE (parsed_at IS NULL)",
+        "CREATE UNIQUE INDEX sp_api_report_pkey ON raw.sp_api_report USING btree (raw_id)",
+        "CREATE UNIQUE INDEX sp_api_report_report_type_report_id_key ON raw.sp_api_report USING btree (report_type, report_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "raw.tiktok_payload": {
+      "columns": [
+        "raw_id bigint NOT NULL DEFAULT nextval('raw.tiktok_payload_raw_id_seq'::regclass)",
+        "connection_id uuid NOT NULL",
+        "sync_run_id uuid",
+        "endpoint text NOT NULL",
+        "request_params jsonb",
+        "response_payload jsonb NOT NULL",
+        "fetched_at timestamp with time zone NOT NULL DEFAULT now()",
+        "parsed_at timestamp with time zone",
+        "parse_error text"
+      ],
+      "primaryKey": [
+        "raw_id"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_raw_tiktok_endpoint_fetched ON raw.tiktok_payload USING btree (endpoint, fetched_at DESC)",
+        "CREATE UNIQUE INDEX tiktok_payload_pkey ON raw.tiktok_payload USING btree (raw_id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    },
+    "raw.xero_api_log": {
+      "columns": [
+        "id bigint NOT NULL DEFAULT nextval('raw.xero_api_log_id_seq'::regclass)",
+        "fetched_at timestamp with time zone NOT NULL DEFAULT now()",
+        "endpoint text NOT NULL",
+        "tenant_id text NOT NULL",
+        "response_json jsonb NOT NULL",
+        "record_count integer NOT NULL DEFAULT 0"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        "CREATE INDEX xero_api_log_endpoint_fetched ON raw.xero_api_log USING btree (endpoint, fetched_at DESC)",
+        "CREATE UNIQUE INDEX xero_api_log_pkey ON raw.xero_api_log USING btree (id)"
+      ],
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
+    }
+  },
+  "views": {
+    "analytics.ads_per_asin_daily": "WITH profile_market AS ( SELECT ads_profile_marketplace.profile_id, ads_profile_marketplace.marketplace_id FROM meta.ads_profile_marketplace ), sp_per_asin AS ( SELECT pm.marketplace_id, sp_1.asin AS child_asin, sp_1.metric_date, sp_1.currency_code, sum(sp_1.cost) AS sp_cost, sum(sp_1.sales_7d) AS sp_sales_7d, sum(sp_1.sales_14d) AS sp_sales_14d, sum(sp_1.impressions) AS sp_impressions, sum(sp_1.clicks) AS sp_clicks FROM brain.ads_sp_daily sp_1 JOIN profile_market pm ON pm.profile_id = sp_1.profile_id WHERE sp_1.asin IS NOT NULL GROUP BY pm.marketplace_id, sp_1.asin, sp_1.metric_date, sp_1.currency_code ), sd_per_asin AS ( SELECT pm.marketplace_id, sd_1.asin AS child_asin, sd_1.metric_date, sd_1.currency_code, sum(sd_1.cost) AS sd_cost, sum(sd_1.sales_14d) AS sd_sales_14d, sum(sd_1.impressions) AS sd_impressions, sum(sd_1.clicks) AS sd_clicks FROM brain.ads_sd_daily sd_1 JOIN profile_market pm ON pm.profile_id = sd_1.profile_id WHERE sd_1.asin IS NOT NULL GROUP BY pm.marketplace_id, sd_1.asin, sd_1.metric_date, sd_1.currency_code ), sb_asin_sales AS ( SELECT pm.marketplace_id, sb_1.asin AS child_asin, sb_1.metric_date, sb_1.currency_code, sb_1.campaign_id, sum(sb_1.sales_14d) AS asin_sales_14d FROM brain.ads_sb_daily sb_1 JOIN profile_market pm ON pm.profile_id = sb_1.profile_id WHERE sb_1.entity_key <> 'campaign'::text AND sb_1.asin IS NOT NULL GROUP BY pm.marketplace_id, sb_1.asin, sb_1.metric_date, sb_1.currency_code, sb_1.campaign_id ), sb_campaign_totals AS ( SELECT sb_asin_sales.marketplace_id, sb_asin_sales.metric_date, sb_asin_sales.currency_code, sb_asin_sales.campaign_id, sum(sb_asin_sales.asin_sales_14d) AS campaign_total_sales FROM sb_asin_sales GROUP BY sb_asin_sales.marketplace_id, sb_asin_sales.metric_date, sb_asin_sales.currency_code, sb_asin_sales.campaign_id ), sb_campaign_costs AS ( SELECT pm.marketplace_id, sb_1.metric_date, sb_1.currency_code, sb_1.campaign_id, sum(sb_1.cost) AS campaign_cost, sum(sb_1.impressions) AS campaign_impressions, sum(sb_1.clicks) AS campaign_clicks FROM brain.ads_sb_daily sb_1 JOIN profile_market pm ON pm.profile_id = sb_1.profile_id WHERE sb_1.entity_key = 'campaign'::text GROUP BY pm.marketplace_id, sb_1.metric_date, sb_1.currency_code, sb_1.campaign_id ), sb_per_asin AS ( SELECT s.marketplace_id, s.child_asin, s.metric_date, s.currency_code, sum( CASE WHEN ct.campaign_total_sales > 0::numeric THEN cc.campaign_cost * s.asin_sales_14d / ct.campaign_total_sales ELSE 0::numeric END) AS sb_allocated_cost, sum(s.asin_sales_14d) AS sb_sales_14d, sum( CASE WHEN ct.campaign_total_sales > 0::numeric THEN cc.campaign_impressions * s.asin_sales_14d / ct.campaign_total_sales ELSE 0::numeric END) AS sb_allocated_impressions, sum( CASE WHEN ct.campaign_total_sales > 0::numeric THEN cc.campaign_clicks * s.asin_sales_14d / ct.campaign_total_sales ELSE 0::numeric END) AS sb_allocated_clicks FROM sb_asin_sales s JOIN sb_campaign_totals ct USING (marketplace_id, metric_date, currency_code, campaign_id) JOIN sb_campaign_costs cc USING (marketplace_id, metric_date, currency_code, campaign_id) GROUP BY s.marketplace_id, s.child_asin, s.metric_date, s.currency_code ) SELECT COALESCE(sp.marketplace_id, sd.marketplace_id, sb.marketplace_id) AS marketplace_id, COALESCE(sp.child_asin, sd.child_asin, sb.child_asin) AS child_asin, COALESCE(sp.metric_date, sd.metric_date, sb.metric_date) AS metric_date, COALESCE(sp.currency_code, sd.currency_code, sb.currency_code) AS currency_code, sp.sp_cost, sp.sp_sales_7d, sp.sp_sales_14d, sp.sp_impressions, sp.sp_clicks, sd.sd_cost, sd.sd_sales_14d, sd.sd_impressions, sd.sd_clicks, sb.sb_allocated_cost, sb.sb_sales_14d, sb.sb_allocated_impressions, sb.sb_allocated_clicks, COALESCE(sp.sp_cost, 0::numeric) + COALESCE(sd.sd_cost, 0::numeric) + COALESCE(sb.sb_allocated_cost, 0::numeric) AS total_cost, COALESCE(sp.sp_sales_14d, 0::numeric) + COALESCE(sd.sd_sales_14d, 0::numeric) + COALESCE(sb.sb_sales_14d, 0::numeric) AS total_sales_14d, CASE WHEN (COALESCE(sp.sp_sales_14d, 0::numeric) + COALESCE(sd.sd_sales_14d, 0::numeric) + COALESCE(sb.sb_sales_14d, 0::numeric)) > 0::numeric THEN round(100::numeric * (COALESCE(sp.sp_cost, 0::numeric) + COALESCE(sd.sd_cost, 0::numeric) + COALESCE(sb.sb_allocated_cost, 0::numeric)) / (COALESCE(sp.sp_sales_14d, 0::numeric) + COALESCE(sd.sd_sales_14d, 0::numeric) + COALESCE(sb.sb_sales_14d, 0::numeric)), 2) ELSE NULL::numeric END AS acos_14d_pct, COALESCE(sp.sp_impressions, 0::numeric) + COALESCE(sd.sd_impressions, 0::numeric) + COALESCE(sb.sb_allocated_impressions, 0::numeric) AS total_impressions, COALESCE(sp.sp_clicks, 0::numeric) + COALESCE(sd.sd_clicks, 0::numeric) + COALESCE(sb.sb_allocated_clicks, 0::numeric) AS total_clicks FROM sp_per_asin sp FULL JOIN sd_per_asin sd USING (marketplace_id, child_asin, metric_date, currency_code) FULL JOIN sb_per_asin sb USING (marketplace_id, child_asin, metric_date, currency_code);",
+    "analytics.ads_per_brand_daily": "SELECT ads.marketplace_id, COALESCE(sm.brand, 'unknown'::text) AS brand, ads.metric_date, ads.currency_code, count(DISTINCT ads.child_asin) AS asins, sum(ads.sp_cost) AS sp_cost, sum(ads.sp_sales_7d) AS sp_sales_7d, sum(ads.sp_sales_14d) AS sp_sales_14d, sum(ads.sd_cost) AS sd_cost, sum(ads.sd_sales_14d) AS sd_sales_14d, sum(ads.sb_allocated_cost) AS sb_allocated_cost, sum(ads.sb_sales_14d) AS sb_sales_14d, sum(ads.total_cost) AS total_cost, sum(ads.total_sales_14d) AS total_sales_14d, CASE WHEN sum(ads.total_sales_14d) > 0::numeric THEN round(100::numeric * sum(ads.total_cost) / sum(ads.total_sales_14d), 2) ELSE NULL::numeric END AS acos_14d_pct, sum(ads.total_impressions) AS total_impressions, sum(ads.total_clicks) AS total_clicks FROM analytics.ads_per_asin_daily ads LEFT JOIN ( SELECT sku_master.asin, max(sku_master.brand) AS brand FROM brain.sku_master WHERE sku_master.asin IS NOT NULL GROUP BY sku_master.asin) sm ON sm.asin = ads.child_asin GROUP BY ads.marketplace_id, (COALESCE(sm.brand, 'unknown'::text)), ads.metric_date, ads.currency_code;",
+    "analytics.ads_searchterm_by_asin": "WITH profile_market AS ( SELECT m.profile_id, m.marketplace_id FROM ( VALUES ('567327329024034'::text,'A1F83G8C2ARO7P'::text), ('863565062493280'::text,'ATVPDKIKX0DER'::text)) m(profile_id, marketplace_id) ), st AS ( SELECT s.profile_id, s.campaign_id, s.ad_group_id, s.metric_date, s.search_term, max(s.currency_code) AS currency_code, sum(s.cost) AS cost, sum(s.clicks) AS clicks, sum(s.impressions) AS impressions, sum(s.sales_7d) AS sales_7d, sum(s.units_sold_7d) AS units_7d FROM brain.ads_sp_searchterm_daily s GROUP BY s.profile_id, s.campaign_id, s.ad_group_id, s.metric_date, s.search_term ), ag_asins AS ( SELECT DISTINCT sp.profile_id, sp.campaign_id, sp.ad_group_id, sp.asin FROM brain.ads_sp_daily sp WHERE sp.asin IS NOT NULL ), ag_counts AS ( SELECT ag_asins.profile_id, ag_asins.campaign_id, ag_asins.ad_group_id, count(*) AS asin_count FROM ag_asins GROUP BY ag_asins.profile_id, ag_asins.campaign_id, ag_asins.ad_group_id ) SELECT pm.marketplace_id, a.asin, st.search_term, st.metric_date, CASE WHEN a.asin IS NULL THEN 'unknown'::text WHEN c.asin_count = 1 THEN 'exact'::text ELSE 'allocated'::text END AS attribution_confidence, COALESCE(c.asin_count, 0::bigint) AS ad_group_asin_count, st.currency_code, st.cost, st.clicks, st.impressions, st.sales_7d, st.units_7d, CASE WHEN st.sales_7d > 0::numeric THEN round(100::numeric * st.cost / st.sales_7d, 2) ELSE NULL::numeric END AS acos_pct, CASE WHEN st.clicks > 0::numeric THEN round(100.0 * st.units_7d::numeric / st.clicks, 2) ELSE NULL::numeric END AS cvr_pct FROM st JOIN profile_market pm ON pm.profile_id = st.profile_id LEFT JOIN ag_counts c ON c.profile_id = st.profile_id AND c.campaign_id = st.campaign_id AND c.ad_group_id = st.ad_group_id LEFT JOIN ag_asins a ON a.profile_id = st.profile_id AND a.campaign_id = st.campaign_id AND a.ad_group_id = st.ad_group_id;",
+    "analytics.amazon_daily": "WITH cfg AS ( SELECT config.reporting_currency FROM meta.config WHERE config.id = 1 ) SELECT s.marketplace_id, m.country_code, m.country_name, s.metric_date, s.currency_code AS native_currency, cfg.reporting_currency, s.ordered_product_sales AS revenue_native, s.ordered_product_sales_b2b AS revenue_b2b_native, s.units_ordered, s.units_ordered_b2b, s.sessions, s.sessions_b2b, s.page_views, s.weighted_unit_session_pct AS conversion_rate, s.ordered_product_sales * analytics.fx_lookup(s.metric_date, s.currency_code, cfg.reporting_currency) AS revenue_reporting, s.ordered_product_sales_b2b * analytics.fx_lookup(s.metric_date, s.currency_code, cfg.reporting_currency) AS revenue_b2b_reporting, s.distinct_asins, s.distinct_skus, s.computed_at FROM ops.amazon_daily_summary s JOIN meta.marketplace m ON m.marketplace_id = s.marketplace_id CROSS JOIN cfg;",
+    "analytics.amazon_daily_by_brand": "SELECT marketplace_id, metric_date, brand, currency_code, ordered_product_sales, ordered_product_sales_b2b, units_ordered, units_ordered_b2b, sessions, page_views, weighted_unit_session_pct, distinct_asins, distinct_skus FROM ops.amazon_daily_by_brand;",
+    "analytics.amazon_top_asins": "WITH cfg AS ( SELECT config.reporting_currency FROM meta.config WHERE config.id = 1 ), last30 AS ( SELECT amazon_daily_by_asin.marketplace_id, amazon_daily_by_asin.metric_date, amazon_daily_by_asin.parent_asin, amazon_daily_by_asin.child_asin, amazon_daily_by_asin.currency_code, amazon_daily_by_asin.ordered_product_sales, amazon_daily_by_asin.units_ordered, amazon_daily_by_asin.sessions, amazon_daily_by_asin.page_views, amazon_daily_by_asin.unit_session_percentage, amazon_daily_by_asin.buy_box_percentage, amazon_daily_by_asin.computed_at, amazon_daily_by_asin.brand FROM ops.amazon_daily_by_asin WHERE amazon_daily_by_asin.metric_date >= (CURRENT_DATE - '30 days'::interval) AND amazon_daily_by_asin.metric_date < CURRENT_DATE ) SELECT a.marketplace_id, a.parent_asin, a.child_asin, sum(a.ordered_product_sales) AS revenue_native_30d, sum(a.ordered_product_sales * analytics.fx_lookup(a.metric_date, a.currency_code, cfg.reporting_currency)) AS revenue_reporting_30d, sum(a.units_ordered) AS units_30d, sum(a.sessions) AS sessions_30d, sum(a.page_views) AS page_views_30d, avg(a.unit_session_percentage) AS avg_conversion_30d, avg(a.buy_box_percentage) AS avg_buy_box_30d, cfg.reporting_currency FROM last30 a CROSS JOIN cfg GROUP BY a.marketplace_id, a.parent_asin, a.child_asin, cfg.reporting_currency;",
+    "analytics.cash_position_current": "WITH upcoming AS ( SELECT settlements.marketplace_id, settlements.currency_code, sum(settlements.total_amount) AS arriving_14d, count(*) AS arriving_count, min(settlements.deposit_date)::date AS next_settlement_date FROM brain.settlements WHERE settlements.deposit_date >= CURRENT_DATE AND settlements.deposit_date < (CURRENT_DATE + '14 days'::interval) GROUP BY settlements.marketplace_id, settlements.currency_code ), last_paid AS ( SELECT DISTINCT ON (settlements.marketplace_id, settlements.currency_code) settlements.marketplace_id, settlements.currency_code, settlements.deposit_date::date AS last_settlement_date, settlements.total_amount AS last_settlement_amount, settlements.settlement_end_date AS last_settlement_window_end FROM brain.settlements WHERE settlements.deposit_date < CURRENT_DATE ORDER BY settlements.marketplace_id, settlements.currency_code, settlements.deposit_date DESC ), unsettled_events AS ( SELECT fe.marketplace_id, fe.currency_code, fe.event_type, fe.direction, fe.amount, fe.posted_date, CASE WHEN fe.event_type = ANY (ARRAY['ServiceFeeEvent'::text, 'ProductAdsPaymentEvent'::text]) THEN 'fees'::text ELSE 'sales'::text END AS bucket FROM brain.financial_events fe LEFT JOIN last_paid ls ON ls.marketplace_id = fe.marketplace_id AND ls.currency_code = fe.currency_code WHERE fe.posted_date > COALESCE(ls.last_settlement_window_end, '2000-01-01 00:00:00+00'::timestamp with time zone) ), earned_unsettled AS ( SELECT unsettled_events.marketplace_id, unsettled_events.currency_code, sum( CASE WHEN unsettled_events.direction = 'credit'::text THEN unsettled_events.amount ELSE - unsettled_events.amount END) AS earned_unsettled, sum( CASE WHEN unsettled_events.bucket = 'sales'::text AND unsettled_events.direction = 'credit'::text THEN unsettled_events.amount WHEN unsettled_events.bucket = 'sales'::text AND unsettled_events.direction = 'debit'::text THEN - unsettled_events.amount ELSE 0::numeric END) AS earned_unsettled_from_sales, sum( CASE WHEN unsettled_events.bucket = 'fees'::text AND unsettled_events.direction = 'credit'::text THEN unsettled_events.amount WHEN unsettled_events.bucket = 'fees'::text AND unsettled_events.direction = 'debit'::text THEN - unsettled_events.amount ELSE 0::numeric END) AS earned_unsettled_from_fees, count(*) AS unsettled_event_count, min(unsettled_events.posted_date)::date AS oldest_unsettled_date FROM unsettled_events GROUP BY unsettled_events.marketplace_id, unsettled_events.currency_code ) SELECT COALESCE(up.marketplace_id, lp.marketplace_id, eu.marketplace_id) AS marketplace_id, COALESCE(up.currency_code, lp.currency_code, eu.currency_code) AS currency_code, COALESCE(up.arriving_14d, 0::numeric) AS arriving_14d, COALESCE(up.arriving_count, 0::bigint) AS arriving_count, up.next_settlement_date, lp.last_settlement_date, lp.last_settlement_amount, CASE WHEN lp.last_settlement_date IS NOT NULL THEN CURRENT_DATE - lp.last_settlement_date ELSE NULL::integer END AS days_since_last_settlement, COALESCE(eu.earned_unsettled, 0::numeric) AS earned_unsettled, COALESCE(eu.unsettled_event_count, 0::bigint) AS unsettled_event_count, eu.oldest_unsettled_date, GREATEST(( SELECT max(settlements.ingested_at) AS max FROM brain.settlements), ( SELECT max(financial_events.ingested_at) AS max FROM brain.financial_events)) AS as_of, EXTRACT(epoch FROM now() - GREATEST(( SELECT max(settlements.ingested_at) AS max FROM brain.settlements), ( SELECT max(financial_events.ingested_at) AS max FROM brain.financial_events))) / 3600.0 AS lake_age_hours, COALESCE(eu.earned_unsettled_from_sales, 0::numeric) AS earned_unsettled_from_sales, COALESCE(eu.earned_unsettled_from_fees, 0::numeric) AS earned_unsettled_from_fees FROM upcoming up FULL JOIN last_paid lp USING (marketplace_id, currency_code) FULL JOIN earned_unsettled eu USING (marketplace_id, currency_code);",
+    "analytics.demand_forecast_current": "WITH ranked AS ( SELECT demand_forecast.ean, demand_forecast.asin, demand_forecast.market, demand_forecast.forecast_month, demand_forecast.units_forecast, demand_forecast.snapshot_date, demand_forecast.source, row_number() OVER (PARTITION BY demand_forecast.ean, demand_forecast.market, demand_forecast.forecast_month ORDER BY ( CASE demand_forecast.source WHEN 'data_lake_v1'::text THEN 1 WHEN 'operator_tool'::text THEN 2 ELSE 9 END)) AS pref FROM brain.demand_forecast WHERE demand_forecast.is_current ) SELECT ean, asin, market, forecast_month, units_forecast, snapshot_date, source FROM ranked WHERE pref = 1;",
+    "analytics.fba_inventory_latest": "WITH latest_per_market AS ( SELECT fba_inventory_snapshot.marketplace_id, max(fba_inventory_snapshot.snapshot_date) AS d FROM brain.fba_inventory_snapshot GROUP BY fba_inventory_snapshot.marketplace_id ) SELECT inv.snapshot_date, inv.marketplace_id, inv.sku, inv.fnsku, inv.asin, inv.product_name, inv.condition, inv.afn_listing_exists, inv.afn_warehouse_quantity, inv.afn_fulfillable_quantity, inv.afn_unsellable_quantity, inv.afn_reserved_quantity, inv.afn_total_quantity, inv.afn_inbound_working_quantity, inv.afn_inbound_shipped_quantity, inv.afn_inbound_receiving_quantity, inv.afn_researching_quantity, inv.afn_inbound_working_quantity + inv.afn_inbound_shipped_quantity + inv.afn_inbound_receiving_quantity AS afn_inbound_total, inv.ingested_at FROM brain.fba_inventory_snapshot inv JOIN latest_per_market lpm ON inv.marketplace_id = lpm.marketplace_id AND inv.snapshot_date = lpm.d;",
+    "analytics.fba_inventory_per_fnsku": "WITH grouped AS ( SELECT fba_inventory_latest.marketplace_id, COALESCE(fba_inventory_latest.fnsku, 'NULL:'::text || fba_inventory_latest.sku) AS dedupe_key, fba_inventory_latest.condition, array_agg(fba_inventory_latest.sku ORDER BY fba_inventory_latest.sku) AS all_skus, count(*) AS sku_count FROM analytics.fba_inventory_latest GROUP BY fba_inventory_latest.marketplace_id, (COALESCE(fba_inventory_latest.fnsku, 'NULL:'::text || fba_inventory_latest.sku)), fba_inventory_latest.condition ), canonical AS ( SELECT DISTINCT ON (fba_inventory_latest.marketplace_id, (COALESCE(fba_inventory_latest.fnsku, 'NULL:'::text || fba_inventory_latest.sku)), fba_inventory_latest.condition) fba_inventory_latest.marketplace_id, COALESCE(fba_inventory_latest.fnsku, 'NULL:'::text || fba_inventory_latest.sku) AS dedupe_key, fba_inventory_latest.snapshot_date, fba_inventory_latest.sku AS canonical_sku, fba_inventory_latest.fnsku, fba_inventory_latest.asin, fba_inventory_latest.product_name, fba_inventory_latest.condition, fba_inventory_latest.afn_listing_exists, fba_inventory_latest.afn_warehouse_quantity, fba_inventory_latest.afn_fulfillable_quantity, fba_inventory_latest.afn_unsellable_quantity, fba_inventory_latest.afn_reserved_quantity, fba_inventory_latest.afn_total_quantity, fba_inventory_latest.afn_inbound_working_quantity, fba_inventory_latest.afn_inbound_shipped_quantity, fba_inventory_latest.afn_inbound_receiving_quantity, fba_inventory_latest.afn_researching_quantity, fba_inventory_latest.afn_inbound_total, fba_inventory_latest.ingested_at FROM analytics.fba_inventory_latest ORDER BY fba_inventory_latest.marketplace_id, (COALESCE(fba_inventory_latest.fnsku, 'NULL:'::text || fba_inventory_latest.sku)), fba_inventory_latest.condition, fba_inventory_latest.sku ) SELECT c.snapshot_date, c.marketplace_id, c.fnsku, c.canonical_sku, c.asin, c.product_name, c.condition, c.afn_listing_exists, c.afn_warehouse_quantity, c.afn_fulfillable_quantity, c.afn_unsellable_quantity, c.afn_reserved_quantity, c.afn_total_quantity, c.afn_inbound_working_quantity, c.afn_inbound_shipped_quantity, c.afn_inbound_receiving_quantity, c.afn_researching_quantity, c.afn_inbound_total, g.sku_count, g.all_skus, c.ingested_at FROM canonical c JOIN grouped g ON g.marketplace_id = c.marketplace_id AND g.dedupe_key = c.dedupe_key AND (g.condition IS NULL AND c.condition IS NULL OR g.condition = c.condition);",
+    "analytics.freshness_gate": "SELECT object, source, last_success_at, hours_since_last_success, expected_max_hours_since_success AS threshold_hours, CASE WHEN expected_max_hours_since_success IS NULL THEN NULL::boolean WHEN last_success_at IS NULL THEN false WHEN hours_since_last_success <= expected_max_hours_since_success::numeric THEN true ELSE false END AS is_fresh FROM meta.sync_freshness;",
+    "analytics.inventory_health": "WITH velocity AS ( SELECT sales_traffic_daily.marketplace_id, sales_traffic_daily.child_asin AS asin, sum(sales_traffic_daily.units_ordered) AS units_30d, sum(sales_traffic_daily.units_ordered)::numeric / 30.0 AS units_per_day FROM brain.sales_traffic_daily WHERE sales_traffic_daily.metric_date >= (CURRENT_DATE - '30 days'::interval) AND sales_traffic_daily.metric_date < CURRENT_DATE GROUP BY sales_traffic_daily.marketplace_id, sales_traffic_daily.child_asin ) SELECT inv.snapshot_date, inv.marketplace_id, m.country_code, m.country_name, inv.canonical_sku AS sku, inv.sku_count, inv.all_skus, inv.fnsku, inv.asin, inv.product_name, inv.condition, inv.afn_fulfillable_quantity, inv.afn_reserved_quantity, inv.afn_unsellable_quantity, inv.afn_inbound_total, inv.afn_total_quantity, v.units_30d, v.units_per_day, inv.ingested_at, EXTRACT(epoch FROM now() - inv.ingested_at) / 3600.0 AS lake_age_hours FROM analytics.fba_inventory_per_fnsku inv LEFT JOIN meta.marketplace m ON m.marketplace_id = inv.marketplace_id LEFT JOIN velocity v ON v.marketplace_id = inv.marketplace_id AND v.asin = inv.asin;",
+    "analytics.inventory_health_by_asin": "WITH velocity AS ( SELECT sales_traffic_daily.marketplace_id, sales_traffic_daily.child_asin AS asin, sum(sales_traffic_daily.units_ordered) AS units_30d, sum(sales_traffic_daily.units_ordered)::numeric / 30.0 AS units_per_day FROM brain.sales_traffic_daily WHERE sales_traffic_daily.metric_date >= (CURRENT_DATE - '30 days'::interval) AND sales_traffic_daily.metric_date < CURRENT_DATE GROUP BY sales_traffic_daily.marketplace_id, sales_traffic_daily.child_asin ), inv AS ( SELECT fba_inventory_per_fnsku.snapshot_date, fba_inventory_per_fnsku.marketplace_id, fba_inventory_per_fnsku.asin, min(fba_inventory_per_fnsku.product_name) AS product_name, count(*) AS fnsku_count, sum(fba_inventory_per_fnsku.sku_count) AS sku_alias_count, sum(fba_inventory_per_fnsku.afn_fulfillable_quantity) AS afn_fulfillable_quantity, sum(fba_inventory_per_fnsku.afn_reserved_quantity) AS afn_reserved_quantity, sum(fba_inventory_per_fnsku.afn_unsellable_quantity) AS afn_unsellable_quantity, sum(fba_inventory_per_fnsku.afn_inbound_total) AS afn_inbound_total, sum(fba_inventory_per_fnsku.afn_total_quantity) AS afn_total_quantity, max(fba_inventory_per_fnsku.ingested_at) AS ingested_at FROM analytics.fba_inventory_per_fnsku WHERE fba_inventory_per_fnsku.condition = 'NewItem'::text AND fba_inventory_per_fnsku.asin IS NOT NULL GROUP BY fba_inventory_per_fnsku.snapshot_date, fba_inventory_per_fnsku.marketplace_id, fba_inventory_per_fnsku.asin ), awd AS ( SELECT awd_inventory_snapshot.marketplace_id, awd_inventory_snapshot.asin, sum(awd_inventory_snapshot.available_quantity) AS awd_available FROM brain.awd_inventory_snapshot WHERE awd_inventory_snapshot.asin IS NOT NULL AND awd_inventory_snapshot.snapshot_date = (( SELECT max(awd_inventory_snapshot_1.snapshot_date) AS max FROM brain.awd_inventory_snapshot awd_inventory_snapshot_1)) GROUP BY awd_inventory_snapshot.marketplace_id, awd_inventory_snapshot.asin ), wh AS ( SELECT warehouse_inventory_snapshot.asin, sum(warehouse_inventory_snapshot.available_quantity) AS warehouse_available FROM brain.warehouse_inventory_snapshot WHERE warehouse_inventory_snapshot.asin IS NOT NULL AND warehouse_inventory_snapshot.warehouse_code = 'lemonpath_uk'::text AND warehouse_inventory_snapshot.snapshot_date = (( SELECT max(warehouse_inventory_snapshot_1.snapshot_date) AS max FROM brain.warehouse_inventory_snapshot warehouse_inventory_snapshot_1 WHERE warehouse_inventory_snapshot_1.warehouse_code = 'lemonpath_uk'::text)) GROUP BY warehouse_inventory_snapshot.asin ) SELECT inv.snapshot_date, inv.marketplace_id, m.country_code, m.country_name, inv.asin, inv.product_name, inv.fnsku_count, inv.sku_alias_count, inv.afn_fulfillable_quantity, inv.afn_reserved_quantity, inv.afn_unsellable_quantity, inv.afn_inbound_total, inv.afn_total_quantity, v.units_30d, v.units_per_day, CASE WHEN COALESCE(v.units_per_day, 0::numeric) = 0::numeric THEN NULL::numeric ELSE round(inv.afn_fulfillable_quantity::numeric / v.units_per_day, 1) END AS days_on_hand_fulfillable, CASE WHEN COALESCE(v.units_per_day, 0::numeric) = 0::numeric THEN NULL::numeric ELSE round(inv.afn_total_quantity::numeric / v.units_per_day, 1) END AS days_on_hand_total, CASE WHEN COALESCE(v.units_per_day, 0::numeric) = 0::numeric THEN NULL::numeric ELSE round((inv.afn_fulfillable_quantity + inv.afn_inbound_total)::numeric / v.units_per_day, 1) END AS days_on_hand_with_inbound, inv.ingested_at, EXTRACT(epoch FROM now() - inv.ingested_at) / 3600.0 AS lake_age_hours, COALESCE(awd.awd_available, 0::bigint) AS awd_available_quantity, COALESCE(wh.warehouse_available, 0::bigint) AS warehouse_uk_available_quantity, inv.afn_fulfillable_quantity + COALESCE(awd.awd_available, 0::bigint) + COALESCE(wh.warehouse_available, 0::bigint) AS total_available_all_layers, CASE WHEN COALESCE(v.units_per_day, 0::numeric) = 0::numeric THEN NULL::numeric ELSE round((inv.afn_fulfillable_quantity + COALESCE(awd.awd_available, 0::bigint) + COALESCE(wh.warehouse_available, 0::bigint))::numeric / v.units_per_day, 1) END AS days_on_hand_all_layers FROM inv LEFT JOIN meta.marketplace m ON m.marketplace_id = inv.marketplace_id LEFT JOIN velocity v ON v.marketplace_id = inv.marketplace_id AND v.asin = inv.asin LEFT JOIN awd ON awd.marketplace_id = inv.marketplace_id AND awd.asin = inv.asin LEFT JOIN wh ON wh.asin = inv.asin;",
+    "analytics.inventory_health_by_brand": "SELECT ih.marketplace_id, ih.country_code, COALESCE(sm.brand, 'unknown'::text) AS brand, COALESCE(sm.status, 'unknown'::text) AS status, count(DISTINCT ih.asin) AS asins, sum(ih.afn_fulfillable_quantity) AS fulfillable_units, sum(ih.afn_reserved_quantity) AS reserved_units, sum(ih.afn_inbound_total) AS inbound_units, sum(ih.units_30d) AS units_30d, CASE WHEN sum(ih.units_30d) > 0::numeric THEN round(sum(ih.afn_fulfillable_quantity) / (sum(ih.units_30d) / 30.0), 1) ELSE NULL::numeric END AS days_cover_at_30d_rate, max(ih.lake_age_hours) AS lake_age_hours, max(ih.snapshot_date) AS snapshot_date FROM analytics.inventory_health_by_asin ih LEFT JOIN ( SELECT sku_master.asin, max(sku_master.brand) AS brand, max(sku_master.status) AS status FROM brain.sku_master WHERE sku_master.asin IS NOT NULL GROUP BY sku_master.asin) sm USING (asin) GROUP BY ih.marketplace_id, ih.country_code, (COALESCE(sm.brand, 'unknown'::text)), (COALESCE(sm.status, 'unknown'::text));",
+    "analytics.open_purchase_orders": "WITH cfg AS ( SELECT config.reporting_currency FROM meta.config WHERE config.id = 1 ) SELECT p.po_id, p.po_number, p.supplier_id, s.name AS supplier_name, p.status, p.order_date, p.expected_arrival_date, l.po_line_id, l.line_no, l.ean, l.asin, l.description, l.destination, l.serves_region, l.qty_ordered, l.qty_received, l.landed_cost, l.landed_cost_currency, l.qty_ordered::numeric * l.landed_cost AS line_value_native, l.qty_ordered::numeric * l.landed_cost * analytics.fx_lookup(COALESCE(p.order_date, CURRENT_DATE), l.landed_cost_currency, cfg.reporting_currency) AS line_value_reporting, cfg.reporting_currency FROM brain.purchase_orders p JOIN brain.purchase_order_lines l ON l.po_id = p.po_id JOIN brain.supplier_master s ON s.supplier_id = p.supplier_id CROSS JOIN cfg WHERE (p.status <> ALL (ARRAY['received'::text, 'closed'::text, 'cancelled'::text])) AND l.line_type = 'product'::text;",
+    "analytics.po_over_receipts": "SELECT p.po_number, p.supplier_id, s.name AS supplier_name, p.status, l.line_no, l.line_type, l.ean, l.asin, l.description, l.destination, l.qty_ordered, l.qty_received, l.qty_received - l.qty_ordered AS over_received_units FROM brain.purchase_order_lines l JOIN brain.purchase_orders p ON p.po_id = l.po_id JOIN brain.supplier_master s ON s.supplier_id = p.supplier_id WHERE l.qty_received > l.qty_ordered;",
+    "analytics.product_cost_crosswalk": "WITH latest AS ( SELECT fba_inventory_per_fnsku.marketplace_id, fba_inventory_per_fnsku.fnsku, fba_inventory_per_fnsku.canonical_sku, fba_inventory_per_fnsku.all_skus, fba_inventory_per_fnsku.asin, fba_inventory_per_fnsku.sku_count FROM analytics.fba_inventory_per_fnsku WHERE fba_inventory_per_fnsku.asin IS NOT NULL AND fba_inventory_per_fnsku.snapshot_date = (( SELECT max(fba_inventory_per_fnsku_1.snapshot_date) AS max FROM analytics.fba_inventory_per_fnsku fba_inventory_per_fnsku_1)) ) SELECT l.marketplace_id, l.asin, l.fnsku, l.canonical_sku, sku_x.seller_sku, l.all_skus, l.sku_count, l.sku_count > 1 AS fnsku_fanout, sm.ean, sm.brand, sm.cogs_landed, sm.cogs_currency, sm.fba_fee, sm.units_per_case, sm.units_per_case_source, sm.us_inbound_box_cost_gbp, sm.us_inbound_per_unit_gbp, sm.us_inbound_method FROM latest l CROSS JOIN LATERAL unnest(l.all_skus) sku_x(seller_sku) LEFT JOIN brain.sku_master sm ON sm.asin = l.asin;",
+    "analytics.product_pnl_daily": "WITH sku_asin AS ( SELECT DISTINCT product_cost_crosswalk.marketplace_id, product_cost_crosswalk.seller_sku, product_cost_crosswalk.asin FROM analytics.product_cost_crosswalk ) SELECT cw.marketplace_id, cw.asin, f.posted_date::date AS metric_date, f.currency_code, sum(f.amount) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND (f.fee_description = ANY (ARRAY['Principal'::text, 'ShippingCharge'::text]))) AS revenue_ex_vat, count(*) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND f.fee_description = 'Principal'::text) AS units_settled, sum(f.amount) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND f.fee_description = 'Commission'::text) AS referral_fees, sum(f.amount) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND f.fee_description = 'FBAPerUnitFulfillmentFee'::text) AS fba_fulfilment, sum(f.amount) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND f.fee_description ~~* '%ClosingFee%'::text) AS closing_fees, sum(f.amount) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND (f.fee_description = ANY (ARRAY['DigitalServicesFee'::text, 'DigitalServicesFeeFBA'::text, 'ShippingChargeback'::text]))) AS other_amazon_fees, sum(f.amount) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND f.fee_description = 'PromotionMetaDataDefinitionValue'::text) AS promo_total, sum(f.amount) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND (f.fee_description = ANY (ARRAY['Tax'::text, 'ShippingTax'::text]))) AS output_vat_passthrough, sum( CASE WHEN f.event_type = 'RefundEvent'::text AND (f.fee_description <> ALL (ARRAY['Tax'::text, 'ShippingTax'::text])) THEN CASE WHEN f.direction = 'credit'::text THEN f.amount ELSE - f.amount END ELSE 0::numeric END) AS refund_net FROM brain.financial_events f JOIN sku_asin cw ON cw.marketplace_id = f.marketplace_id AND cw.seller_sku = f.sku WHERE f.event_type = ANY (ARRAY['ShipmentEvent'::text, 'RefundEvent'::text]) GROUP BY cw.marketplace_id, cw.asin, (f.posted_date::date), f.currency_code;",
+    "analytics.product_profitability_30d": "WITH params AS ( SELECT (CURRENT_DATE - '30 days'::interval)::date AS win_start, CURRENT_DATE AS win_end, 'GBP'::character(3) AS reporting_ccy ), fx_map AS ( SELECT 'GBP'::text AS ccy, 1.0 AS rate UNION ALL SELECT l.base_currency, l.rate FROM ( SELECT DISTINCT ON (fx_rates.base_currency) fx_rates.base_currency, fx_rates.rate FROM meta.fx_rates WHERE fx_rates.quote_currency = 'GBP'::bpchar AND fx_rates.rate_date <= CURRENT_DATE ORDER BY fx_rates.base_currency, fx_rates.rate_date DESC) l ), sku_asin AS ( SELECT DISTINCT product_cost_crosswalk.marketplace_id, product_cost_crosswalk.seller_sku, product_cost_crosswalk.asin FROM analytics.product_cost_crosswalk ), attrs AS ( SELECT product_cost_crosswalk.marketplace_id, product_cost_crosswalk.asin, max(product_cost_crosswalk.cogs_landed) AS cogs_landed, max(product_cost_crosswalk.cogs_currency) AS cogs_currency, max(product_cost_crosswalk.brand) AS brand, max(product_cost_crosswalk.units_per_case) AS units_per_case, max(product_cost_crosswalk.units_per_case_source) AS units_per_case_source, max(product_cost_crosswalk.us_inbound_box_cost_gbp) AS us_inbound_box_cost_gbp, max(product_cost_crosswalk.us_inbound_per_unit_gbp) AS us_inbound_per_unit_gbp, max(product_cost_crosswalk.us_inbound_method) AS us_inbound_method, bool_or(product_cost_crosswalk.fnsku_fanout) AS fnsku_fanout FROM analytics.product_cost_crosswalk GROUP BY product_cost_crosswalk.marketplace_id, product_cost_crosswalk.asin ), unitvol AS ( SELECT COALESCE(cw.asin, sf.asin) AS asin, sum(sf.storage_volume * CASE WHEN sf.marketplace_id = ANY (ARRAY['ATVPDKIKX0DER'::text, 'A2EUQ1WTGCTBG2'::text, 'A1AM78C64UM0Y8'::text]) THEN 0.0283168 ELSE 1::numeric END) / NULLIF(sum(sf.average_quantity_on_hand), 0::numeric) AS unit_vol_m3 FROM brain.fba_storage_fees sf LEFT JOIN ( SELECT DISTINCT product_cost_crosswalk.marketplace_id, product_cost_crosswalk.fnsku, product_cost_crosswalk.asin FROM analytics.product_cost_crosswalk) cw ON cw.marketplace_id = sf.marketplace_id AND cw.fnsku = sf.fnsku WHERE sf.fee_type = 'monthly_storage'::text AND sf.average_quantity_on_hand > 0::numeric AND sf.storage_volume > 0::numeric GROUP BY (COALESCE(cw.asin, sf.asin)) ), fe AS ( SELECT cw.marketplace_id, cw.asin, count(*) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND f.fee_description = 'Principal'::text) AS units_settled, COALESCE(sum(f.amount * fx.rate) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND (f.fee_description = ANY (ARRAY['Principal'::text, 'ShippingCharge'::text]))), 0::numeric) AS revenue_ex_vat, COALESCE(sum(f.amount * fx.rate) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND f.fee_description = 'Commission'::text), 0::numeric) AS referral_fees, COALESCE(sum(f.amount * fx.rate) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND f.fee_description = 'FBAPerUnitFulfillmentFee'::text), 0::numeric) AS fba_fulfilment, COALESCE(sum(f.amount * fx.rate) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND f.fee_description ~~* '%ClosingFee%'::text), 0::numeric) AS closing_fees, COALESCE(sum(f.amount * fx.rate) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND (f.fee_description = ANY (ARRAY['DigitalServicesFee'::text, 'DigitalServicesFeeFBA'::text, 'ShippingChargeback'::text]))), 0::numeric) AS other_amazon_fees, COALESCE(sum(f.amount * fx.rate) FILTER (WHERE f.event_type = 'ShipmentEvent'::text AND f.fee_description = 'PromotionMetaDataDefinitionValue'::text), 0::numeric) AS promo_total, COALESCE(sum( CASE WHEN f.direction = 'credit'::text THEN f.amount ELSE - f.amount END * fx.rate) FILTER (WHERE f.event_type = 'RefundEvent'::text AND (f.fee_description <> ALL (ARRAY['Tax'::text, 'ShippingTax'::text]))), 0::numeric) AS refund_net, bool_or(fx.rate IS NULL) AS any_unconverted FROM brain.financial_events f JOIN sku_asin cw ON cw.marketplace_id = f.marketplace_id AND cw.seller_sku = f.sku LEFT JOIN fx_map fx ON fx.ccy = TRIM(BOTH FROM f.currency_code) WHERE (f.event_type = ANY (ARRAY['ShipmentEvent'::text, 'RefundEvent'::text])) AND f.posted_date >= (( SELECT params.win_start FROM params)) AND f.posted_date < (( SELECT params.win_end FROM params)) GROUP BY cw.marketplace_id, cw.asin ), ads AS ( SELECT a.marketplace_id, a.child_asin AS asin, COALESCE(sum(a.total_cost * fx.rate), 0::numeric) AS ads_total FROM analytics.ads_per_asin_daily a LEFT JOIN fx_map fx ON fx.ccy = TRIM(BOTH FROM a.currency_code) WHERE a.metric_date >= (( SELECT params.win_start FROM params)) AND a.metric_date < (( SELECT params.win_end FROM params)) GROUP BY a.marketplace_id, a.child_asin ), ret AS ( SELECT cw.marketplace_id, COALESCE(cw.asin, r.asin) AS asin, sum(r.quantity) FILTER (WHERE r.detailed_disposition !~* 'sellable'::text) AS nonsellable_units FROM brain.fba_returns r LEFT JOIN ( SELECT DISTINCT product_cost_crosswalk.marketplace_id, product_cost_crosswalk.fnsku, product_cost_crosswalk.asin FROM analytics.product_cost_crosswalk) cw ON cw.fnsku = r.fnsku WHERE r.return_date >= (( SELECT params.win_start FROM params)) AND r.return_date < (( SELECT params.win_end FROM params)) AND cw.marketplace_id IS NOT NULL AND COALESCE(cw.asin, r.asin) IS NOT NULL GROUP BY cw.marketplace_id, (COALESCE(cw.asin, r.asin)) ), storage_monthly AS ( SELECT s.asin, s.marketplace_id, s.charge_month, COALESCE(s.storage_base_allocated * fx.rate, 0::numeric) AS storage_base, 0::numeric AS aged_surcharge FROM analytics.storage_settled_by_asin s LEFT JOIN fx_map fx ON fx.ccy = TRIM(BOTH FROM s.currency_code) ), storage_latest AS ( SELECT DISTINCT ON (storage_monthly.marketplace_id, storage_monthly.asin) storage_monthly.marketplace_id, storage_monthly.asin, storage_monthly.charge_month, storage_monthly.storage_base, storage_monthly.aged_surcharge, CASE WHEN storage_monthly.charge_month >= (date_trunc('month'::text, CURRENT_DATE::timestamp with time zone) - '1 mon'::interval)::date THEN 'account_allocated'::text ELSE 'modelled_from_prev_month'::text END AS storage_source FROM storage_monthly WHERE storage_monthly.asin IS NOT NULL ORDER BY storage_monthly.marketplace_id, storage_monthly.asin, storage_monthly.charge_month DESC ), st AS ( SELECT sales_traffic_daily.marketplace_id, sales_traffic_daily.child_asin AS asin, sum(sales_traffic_daily.units_ordered) AS units_ordered_st FROM brain.sales_traffic_daily WHERE sales_traffic_daily.metric_date >= (( SELECT params.win_start FROM params)) AND sales_traffic_daily.metric_date < (( SELECT params.win_end FROM params)) GROUP BY sales_traffic_daily.marketplace_id, sales_traffic_daily.child_asin ), fob AS ( SELECT DISTINCT ON (sm.asin) sm.asin, COALESCE(pol.comp_fob * COALESCE(fxf.rate, 1::numeric), sm.cogs_landed) AS us_fob_gbp, CASE WHEN pol.comp_fob IS NOT NULL THEN 'po_fob'::text ELSE 'cogs_proxy'::text END AS fob_source FROM brain.sku_master sm LEFT JOIN brain.purchase_order_lines pol ON pol.ean = sm.ean AND pol.comp_fob IS NOT NULL LEFT JOIN fx_map fxf ON fxf.ccy = TRIM(BOTH FROM pol.landed_cost_currency) WHERE sm.asin IS NOT NULL ORDER BY sm.asin, (pol.comp_fob IS NOT NULL) DESC, pol.updated_at DESC NULLS LAST ), route AS ( SELECT DISTINCT sm.asin, true AS is_direct_awd FROM brain.sku_master sm JOIN brain.purchase_order_lines pol ON pol.ean = sm.ean AND pol.destination = 'usa_awd'::text WHERE sm.asin IS NOT NULL ), calc AS ( SELECT fe.marketplace_id, fe.asin, fe.units_settled, fe.revenue_ex_vat, fe.referral_fees, fe.fba_fulfilment, fe.closing_fees, fe.other_amazon_fees, fe.promo_total, fe.refund_net, fe.any_unconverted, a.brand, a.cogs_landed, a.cogs_currency, a.units_per_case, a.units_per_case_source, a.fnsku_fanout, ads.ads_total, ret.nonsellable_units, sl.storage_base, sl.aged_surcharge, sl.storage_source, st.units_ordered_st, uv.unit_vol_m3, ifr.cost_per_box, ifr.max_box_volume_m3, a.us_inbound_per_unit_gbp, a.us_inbound_method, ifr.cost_per_box * COALESCE(bfx.rate, 1::numeric) AS box_cost_gbp, COALESCE(cfx.rate, 1::numeric) AS cogs_rate, d.duty_pct, d.duty_per_unit_gbp, d.duty_source, fb.us_fob_gbp, fb.fob_source, COALESCE(rt.is_direct_awd, false) AS is_direct_awd, m.country_code, m.country_name FROM fe LEFT JOIN attrs a ON a.marketplace_id = fe.marketplace_id AND a.asin = fe.asin LEFT JOIN ads ON ads.marketplace_id = fe.marketplace_id AND ads.asin = fe.asin LEFT JOIN ret ON ret.marketplace_id = fe.marketplace_id AND ret.asin = fe.asin LEFT JOIN storage_latest sl ON sl.marketplace_id = fe.marketplace_id AND sl.asin = fe.asin LEFT JOIN st ON st.marketplace_id = fe.marketplace_id AND st.asin = fe.asin LEFT JOIN unitvol uv ON uv.asin = fe.asin LEFT JOIN analytics.sku_us_duty d ON d.asin = fe.asin LEFT JOIN fob fb ON fb.asin = fe.asin LEFT JOIN route rt ON rt.asin = fe.asin LEFT JOIN meta.marketplace m ON m.marketplace_id = fe.marketplace_id LEFT JOIN brain.inbound_freight_rate ifr ON ifr.marketplace_id = fe.marketplace_id LEFT JOIN fx_map bfx ON bfx.ccy = TRIM(BOTH FROM ifr.currency_code) LEFT JOIN fx_map cfx ON cfx.ccy = TRIM(BOTH FROM a.cogs_currency) ), final AS ( SELECT calc.marketplace_id, calc.asin, calc.units_settled, calc.revenue_ex_vat, calc.referral_fees, calc.fba_fulfilment, calc.closing_fees, calc.other_amazon_fees, calc.promo_total, calc.refund_net, calc.any_unconverted, calc.brand, calc.cogs_landed, calc.cogs_currency, calc.units_per_case, calc.units_per_case_source, calc.fnsku_fanout, calc.ads_total, calc.nonsellable_units, calc.storage_base, calc.aged_surcharge, calc.storage_source, calc.units_ordered_st, calc.unit_vol_m3, calc.cost_per_box, calc.max_box_volume_m3, calc.us_inbound_per_unit_gbp, calc.us_inbound_method, calc.box_cost_gbp, calc.cogs_rate, calc.duty_pct, calc.duty_per_unit_gbp, calc.duty_source, calc.us_fob_gbp, calc.fob_source, calc.is_direct_awd, calc.country_code, calc.country_name, calc.units_settled::numeric * calc.cogs_landed * calc.cogs_rate AS cogs_total_calc, CASE WHEN calc.marketplace_id = 'ATVPDKIKX0DER'::text THEN COALESCE(calc.duty_per_unit_gbp, 0::numeric) ELSE 0::numeric END AS import_duty_per_unit, CASE WHEN calc.marketplace_id = 'ATVPDKIKX0DER'::text AND calc.is_direct_awd THEN 0::numeric WHEN calc.marketplace_id = 'ATVPDKIKX0DER'::text THEN calc.us_inbound_per_unit_gbp WHEN calc.units_per_case > 0 THEN calc.box_cost_gbp / calc.units_per_case::numeric WHEN calc.unit_vol_m3 > 0::numeric AND calc.max_box_volume_m3 > 0::numeric THEN calc.box_cost_gbp / GREATEST(floor(calc.max_box_volume_m3 * 0.75 / calc.unit_vol_m3), 1::numeric) ELSE NULL::numeric END AS inbound_per_unit, CASE WHEN calc.marketplace_id = 'ATVPDKIKX0DER'::text AND calc.is_direct_awd THEN 'in_landed'::text WHEN calc.marketplace_id = 'ATVPDKIKX0DER'::text THEN CASE WHEN calc.us_inbound_method = ANY (ARRAY['carton'::text, 'item_x_case'::text]) THEN 'case_qty'::text WHEN calc.us_inbound_method = 'volumetric_item'::text THEN 'volumetric_fallback'::text ELSE 'missing'::text END WHEN calc.units_per_case > 0 THEN 'case_qty'::text WHEN calc.unit_vol_m3 > 0::numeric THEN 'volumetric_fallback'::text ELSE 'missing'::text END AS inbound_source FROM calc ) SELECT marketplace_id, country_code, country_name, asin, brand, ( SELECT params.win_start FROM params) AS period_start, ( SELECT params.win_end FROM params) AS period_end, 'GBP'::character(3) AS currency, units_settled, units_ordered_st, units_per_case, units_per_case_source, round(revenue_ex_vat, 2) AS revenue_ex_vat, round(COALESCE(cogs_total_calc, 0::numeric), 2) AS cogs_total, round(COALESCE(units_settled::numeric * inbound_per_unit, 0::numeric), 2) AS inbound_total, inbound_source, round(COALESCE(units_settled::numeric * import_duty_per_unit, 0::numeric), 2) AS import_duty, CASE WHEN marketplace_id = 'ATVPDKIKX0DER'::text THEN round(COALESCE(duty_pct, 0::numeric), 4) ELSE 0::numeric END AS import_duty_pct, CASE WHEN marketplace_id = 'ATVPDKIKX0DER'::text THEN COALESCE(duty_source, 'default'::text) ELSE 'na'::text END AS duty_source, round(referral_fees, 2) AS referral_fees, round(fba_fulfilment, 2) AS fba_fulfilment, round(closing_fees, 2) AS closing_fees, round(other_amazon_fees, 2) AS other_amazon_fees, round(promo_total, 2) AS promo_total, round(COALESCE(ads_total, 0::numeric), 2) AS ads_total, round(refund_net, 2) AS refund_net, round(COALESCE(storage_base, 0::numeric), 2) AS storage_base, round(COALESCE(aged_surcharge, 0::numeric), 2) AS aged_surcharge, round(COALESCE(nonsellable_units, 0::bigint)::numeric * COALESCE(cogs_landed, 0::numeric) * cogs_rate, 2) AS returns_cogs_clawback, round(revenue_ex_vat - COALESCE(cogs_total_calc, 0::numeric) - COALESCE(units_settled::numeric * inbound_per_unit, 0::numeric) - COALESCE(units_settled::numeric * import_duty_per_unit, 0::numeric), 2) AS cm1, round(revenue_ex_vat - COALESCE(cogs_total_calc, 0::numeric) - COALESCE(units_settled::numeric * inbound_per_unit, 0::numeric) - COALESCE(units_settled::numeric * import_duty_per_unit, 0::numeric) - referral_fees - fba_fulfilment - closing_fees - other_amazon_fees - promo_total, 2) AS cm2, round(revenue_ex_vat - COALESCE(cogs_total_calc, 0::numeric) - COALESCE(units_settled::numeric * inbound_per_unit, 0::numeric) - COALESCE(units_settled::numeric * import_duty_per_unit, 0::numeric) - referral_fees - fba_fulfilment - closing_fees - other_amazon_fees - promo_total - COALESCE(ads_total, 0::numeric) + refund_net - COALESCE(storage_base, 0::numeric) - COALESCE(aged_surcharge, 0::numeric) - COALESCE(nonsellable_units, 0::bigint)::numeric * COALESCE(cogs_landed, 0::numeric) * cogs_rate, 2) AS cm3, CASE WHEN revenue_ex_vat > 0::numeric THEN round(100.0 * (revenue_ex_vat - COALESCE(cogs_total_calc, 0::numeric) - COALESCE(units_settled::numeric * inbound_per_unit, 0::numeric) - COALESCE(units_settled::numeric * import_duty_per_unit, 0::numeric) - referral_fees - fba_fulfilment - closing_fees - other_amazon_fees - promo_total - COALESCE(ads_total, 0::numeric) + refund_net - COALESCE(storage_base, 0::numeric) - COALESCE(aged_surcharge, 0::numeric) - COALESCE(nonsellable_units, 0::bigint)::numeric * COALESCE(cogs_landed, 0::numeric) * cogs_rate) / revenue_ex_vat, 1) ELSE NULL::numeric END AS cm3_margin_pct, COALESCE(storage_source, 'missing'::text) AS storage_source, fnsku_fanout, (((((((((( CASE WHEN cogs_landed IS NULL THEN 'cogs:missing'::text ELSE 'cogs:ok'::text END || ';inbound:'::text) || inbound_source) || ';duty:'::text) || CASE WHEN marketplace_id = 'ATVPDKIKX0DER'::text THEN COALESCE(duty_source, 'default'::text) ELSE 'na'::text END) || CASE WHEN marketplace_id = 'ATVPDKIKX0DER'::text AND is_direct_awd THEN ';freight:awd_pending'::text ELSE ''::text END) || ';storage:'::text) || COALESCE(storage_source, 'missing'::text)) || ';coverage:'::text) || CASE WHEN units_ordered_st > 0 AND units_settled::numeric < (0.7 * units_ordered_st::numeric) THEN 'partial'::text ELSE 'ok'::text END) || ';fx:'::text) || CASE WHEN any_unconverted THEN 'partial'::text ELSE 'ok'::text END AS cost_completeness, CASE WHEN cogs_landed IS NULL OR COALESCE(storage_source, 'missing'::text) = 'missing'::text OR inbound_source = 'missing'::text OR any_unconverted THEN 'low'::text WHEN units_ordered_st > 0 AND units_settled::numeric < (0.7 * units_ordered_st::numeric) THEN 'low'::text WHEN inbound_source = 'case_qty'::text AND storage_source = 'per_fnsku'::text AND NOT (marketplace_id = 'ATVPDKIKX0DER'::text AND COALESCE(duty_source, 'default'::text) = 'default'::text) THEN 'high'::text ELSE 'medium'::text END AS confidence, EXTRACT(epoch FROM now() - (( SELECT max(financial_events.ingested_at) AS max FROM brain.financial_events))) / 3600.0 AS lake_age_hours FROM final;",
+    "analytics.product_profitability_reconciliation": "WITH win AS ( SELECT (CURRENT_DATE - '90 days'::interval)::date AS s, CURRENT_DATE AS e ), fx_map AS ( SELECT 'GBP'::text AS ccy, 1.0 AS rate UNION ALL SELECT l.base_currency, l.rate FROM ( SELECT DISTINCT ON (fx_rates.base_currency) fx_rates.base_currency, fx_rates.rate FROM meta.fx_rates WHERE fx_rates.quote_currency = 'GBP'::bpchar AND fx_rates.rate_date <= CURRENT_DATE ORDER BY fx_rates.base_currency, fx_rates.rate_date DESC) l ), sku_asin AS ( SELECT DISTINCT product_cost_crosswalk.marketplace_id, product_cost_crosswalk.seller_sku, product_cost_crosswalk.asin FROM analytics.product_cost_crosswalk ), computed AS ( SELECT cw.marketplace_id, cw.asin, sum( CASE WHEN f.direction = 'credit'::text THEN f.amount ELSE - f.amount END * COALESCE(fx.rate, 1::numeric)) AS computed_net FROM brain.financial_events f JOIN sku_asin cw ON cw.marketplace_id = f.marketplace_id AND cw.seller_sku = f.sku LEFT JOIN fx_map fx ON fx.ccy = TRIM(BOTH FROM f.currency_code) WHERE (f.event_type = ANY (ARRAY['ShipmentEvent'::text, 'RefundEvent'::text, 'AdjustmentEvent'::text])) AND f.posted_date >= (( SELECT win.s FROM win)) AND f.posted_date < (( SELECT win.e FROM win)) GROUP BY cw.marketplace_id, cw.asin ), settled AS ( SELECT s.marketplace_id, cw.asin, sum(sl.amount * COALESCE(fx.rate, 1::numeric)) AS settled_net FROM brain.settlement_lines sl JOIN brain.settlements s ON s.settlement_id = sl.settlement_id JOIN sku_asin cw ON cw.marketplace_id = s.marketplace_id AND cw.seller_sku = sl.sku LEFT JOIN fx_map fx ON fx.ccy = TRIM(BOTH FROM sl.currency_code) WHERE sl.sku IS NOT NULL AND sl.posted_date >= (( SELECT win.s FROM win)) AND sl.posted_date < (( SELECT win.e FROM win)) GROUP BY s.marketplace_id, cw.asin ), unmatched AS ( SELECT s.marketplace_id, sum(sl.amount * COALESCE(fx.rate, 1::numeric)) AS unmatched_settlement_amount FROM brain.settlement_lines sl JOIN brain.settlements s ON s.settlement_id = sl.settlement_id LEFT JOIN fx_map fx ON fx.ccy = TRIM(BOTH FROM sl.currency_code) WHERE sl.sku IS NULL AND sl.posted_date >= (( SELECT win.s FROM win)) AND sl.posted_date < (( SELECT win.e FROM win)) GROUP BY s.marketplace_id ) SELECT COALESCE(c.marketplace_id, se.marketplace_id) AS marketplace_id, COALESCE(c.asin, se.asin) AS asin, ( SELECT win.s FROM win) AS period_start, ( SELECT win.e FROM win) AS period_end, round(COALESCE(c.computed_net, 0::numeric), 2) AS computed_net, round(COALESCE(se.settled_net, 0::numeric), 2) AS settled_net, round(COALESCE(se.settled_net, 0::numeric) - COALESCE(c.computed_net, 0::numeric), 2) AS variance_abs, CASE WHEN COALESCE(se.settled_net, 0::numeric) <> 0::numeric THEN round(100.0 * (COALESCE(se.settled_net, 0::numeric) - COALESCE(c.computed_net, 0::numeric)) / abs(se.settled_net), 1) ELSE NULL::numeric END AS variance_pct, round(COALESCE(u.unmatched_settlement_amount, 0::numeric), 2) AS unmatched_settlement_amount FROM computed c FULL JOIN settled se USING (marketplace_id, asin) LEFT JOIN unmatched u(marketplace_id_1, unmatched_settlement_amount) ON u.marketplace_id_1 = COALESCE(c.marketplace_id, se.marketplace_id);",
+    "analytics.product_title_canonical": "WITH oi_title AS ( SELECT DISTINCT ON (order_items.asin) order_items.asin, order_items.product_name FROM brain.order_items WHERE order_items.product_name IS NOT NULL AND order_items.product_name <> ''::text ORDER BY order_items.asin, order_items.product_name ) SELECT ih.marketplace_id, ih.asin, COALESCE(NULLIF(ih.product_name, ''::text), oi.product_name, '[TITLE NOT IN LAKE]'::text) AS title, CASE WHEN NULLIF(ih.product_name, ''::text) IS NOT NULL THEN 'inventory_health'::text WHEN oi.product_name IS NOT NULL THEN 'order_items'::text ELSE 'missing'::text END AS title_source FROM analytics.inventory_health_by_asin ih LEFT JOIN oi_title oi ON oi.asin = ih.asin;",
+    "analytics.sku_instock_rate_monthly": "SELECT marketplace_id, asin, date_trunc('month'::text, snapshot_date::timestamp with time zone)::date AS month, count(*) AS days_captured, count(*) FILTER (WHERE in_stock) AS days_in_stock, round(count(*) FILTER (WHERE in_stock)::numeric / NULLIF(count(*), 0)::numeric, 4) AS in_stock_rate, CASE WHEN (count(*) FILTER (WHERE in_stock)::numeric / NULLIF(count(*), 0)::numeric) >= 0.5 THEN LEAST(1.0 / (count(*) FILTER (WHERE in_stock)::numeric / NULLIF(count(*), 0)::numeric), 1.4) ELSE 1.0 END AS unconstrained_multiplier FROM analytics.sku_oos_daily GROUP BY marketplace_id, asin, (date_trunc('month'::text, snapshot_date::timestamp with time zone)::date);",
+    "analytics.sku_landed_cost": "SELECT ean, region, landed_cost, landed_cost_currency, as_of_date, source_po_id FROM brain.sku_landed_cost;",
+    "analytics.sku_oos_daily": "SELECT snapshot_date, marketplace_id, asin, COALESCE(sum(ending_warehouse_balance) FILTER (WHERE upper(disposition) = 'SELLABLE'::text), 0::bigint) AS sellable_units, COALESCE(sum(ending_warehouse_balance) FILTER (WHERE upper(disposition) = 'SELLABLE'::text), 0::bigint) > 0 AS in_stock FROM brain.fba_ledger_summary_daily WHERE asin IS NOT NULL GROUP BY snapshot_date, marketplace_id, asin;",
+    "analytics.sku_us_duty": "SELECT asin, ean, hs_code_us, duty_pct, duty_source, duty_per_unit_gbp FROM analytics.sku_us_duty_costed;",
+    "analytics.sku_us_duty_costed": "WITH cls AS ( SELECT DISTINCT ON (sm.asin) sm.asin, sm.ean, sm.hs_code_us, sm.country_of_origin, sm.customs_value_usd, sm.cogs_landed FROM brain.sku_master sm WHERE sm.asin IS NOT NULL ORDER BY sm.asin, (sm.hs_code_us IS NOT NULL) DESC, sm.ean ), fx AS ( SELECT fx_rates.rate FROM meta.fx_rates WHERE fx_rates.base_currency = 'USD'::bpchar AND fx_rates.quote_currency::text = (( SELECT upper(config.reporting_currency::text) AS upper FROM meta.config LIMIT 1)) ORDER BY fx_rates.rate_date DESC LIMIT 1 ), dflt AS ( SELECT us_import_duty_rate.total_pct FROM brain.us_import_duty_rate WHERE us_import_duty_rate.hs_code = '*'::text ORDER BY us_import_duty_rate.effective_from DESC LIMIT 1 ), layered AS ( SELECT sku_us_duty_layer_open.asin, sum(sku_us_duty_layer_open.remaining_units) AS ru, sum(sku_us_duty_layer_open.remaining_units::numeric * sku_us_duty_layer_open.duty_per_unit_gbp) AS rd FROM analytics.sku_us_duty_layer_open GROUP BY sku_us_duty_layer_open.asin ), resolved AS ( SELECT c.asin, c.ean, c.hs_code_us, c.country_of_origin, c.customs_value_usd, c.cogs_landed, analytics.fn_us_duty_rate(c.hs_code_us, c.country_of_origin, CURRENT_DATE) AS hs_rate, CASE WHEN c.country_of_origin IS NOT NULL AND c.country_of_origin <> 'CN'::text THEN 0.05 ELSE COALESCE(( SELECT dflt.total_pct FROM dflt), 0.602) END AS fallback_pct, COALESCE(c.customs_value_usd * COALESCE(( SELECT fx.rate FROM fx), 1::numeric), c.cogs_landed) AS duty_base_gbp FROM cls c ) SELECT r.asin, r.ean, r.hs_code_us, r.country_of_origin, r.hs_rate, COALESCE(r.hs_rate, r.fallback_pct) AS duty_pct, r.duty_base_gbp, CASE WHEN l.ru > 0::numeric THEN l.rd / l.ru ELSE COALESCE(r.hs_rate, r.fallback_pct) * r.duty_base_gbp END AS duty_per_unit_gbp, CASE WHEN l.ru > 0::numeric THEN 'layered'::text WHEN r.hs_rate IS NOT NULL THEN 'estimated'::text ELSE 'default'::text END AS duty_source FROM resolved r LEFT JOIN layered l ON l.asin = r.asin;",
+    "analytics.sku_us_duty_layer_open": "WITH lay AS ( SELECT l.layer_id, sm.asin, l.ean, l.import_date, l.units, l.duty_per_unit_gbp, l.basis, sum(l.units) OVER (PARTITION BY sm.asin ORDER BY l.import_date, l.layer_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cum_units FROM brain.sku_duty_layer l JOIN brain.sku_master sm ON sm.ean = l.ean WHERE l.region = 'na'::text AND l.import_date <= CURRENT_DATE ), settled AS ( SELECT cw.asin, count(*) AS settled_units FROM brain.financial_events f JOIN analytics.product_cost_crosswalk cw ON cw.marketplace_id = f.marketplace_id AND (cw.seller_sku = f.sku OR (f.sku = ANY (cw.all_skus))) WHERE f.marketplace_id = 'ATVPDKIKX0DER'::text AND f.event_type = 'ShipmentEvent'::text AND f.fee_description = 'Principal'::text GROUP BY cw.asin ) SELECT lay.layer_id, lay.asin, lay.ean, lay.import_date, lay.units, lay.duty_per_unit_gbp, lay.basis, lay.cum_units, COALESCE(s.settled_units, 0::bigint) AS settled_units, GREATEST(0::bigint, LEAST(lay.units::bigint, lay.cum_units - COALESCE(s.settled_units, 0::bigint))) AS remaining_units FROM lay LEFT JOIN settled s ON s.asin = lay.asin;",
+    "analytics.storage_cost_by_asin": "WITH fx_map AS ( SELECT 'GBP'::text AS ccy, 1.0 AS rate UNION ALL SELECT l.base_currency, l.rate FROM ( SELECT DISTINCT ON (fx_rates.base_currency) fx_rates.base_currency, fx_rates.rate FROM meta.fx_rates WHERE fx_rates.quote_currency = 'GBP'::bpchar AND fx_rates.rate_date <= CURRENT_DATE ORDER BY fx_rates.base_currency, fx_rates.rate_date DESC) l ), stor AS ( SELECT DISTINCT ON (s.marketplace_id, s.asin) s.marketplace_id, s.asin, s.charge_month, COALESCE(s.storage_base_allocated * fx.rate, 0::numeric) AS storage_base_gbp FROM analytics.storage_settled_by_asin s LEFT JOIN fx_map fx ON fx.ccy = TRIM(BOTH FROM s.currency_code) ORDER BY s.marketplace_id, s.asin, s.charge_month DESC ), latest_age AS ( SELECT fba_inventory_age.marketplace_id, max(fba_inventory_age.snapshot_date) AS snapshot_date FROM brain.fba_inventory_age GROUP BY fba_inventory_age.marketplace_id ), age AS ( SELECT a.marketplace_id, a.asin, max(a.snapshot_date) AS age_snapshot_date, sum(COALESCE(a.inv_age_271_365, 0) + COALESCE(a.inv_age_365_plus, 0)) AS units_aged_271_plus, sum(COALESCE(a.inv_age_365_plus, 0)) AS units_aged_365_plus FROM brain.fba_inventory_age a JOIN latest_age la ON la.marketplace_id = a.marketplace_id AND la.snapshot_date = a.snapshot_date WHERE a.asin IS NOT NULL GROUP BY a.marketplace_id, a.asin ), aged_tot AS ( SELECT age.marketplace_id, sum(age.units_aged_271_plus) AS tot FROM age GROUP BY age.marketplace_id ), settled_aged_raw AS ( SELECT fe.marketplace_id, mc.currency_code, (date_trunc('month'::text, fe.posted_date) - '1 mon'::interval)::date AS charge_month, sum(fe.amount) AS aged_total FROM brain.financial_events fe JOIN ( VALUES ('ATVPDKIKX0DER'::text,'USD'::text), ('A1F83G8C2ARO7P'::text,'GBP'::text)) mc(marketplace_id, currency_code) ON mc.marketplace_id = fe.marketplace_id AND mc.currency_code = fe.currency_code::text WHERE fe.event_subtype = 'FBALongTermStorageFee'::text AND fe.fee_description = 'FBALongTermStorageFee'::text GROUP BY fe.marketplace_id, mc.currency_code, ((date_trunc('month'::text, fe.posted_date) - '1 mon'::interval)::date) ), settled_aged AS ( SELECT DISTINCT ON (settled_aged_raw.marketplace_id) settled_aged_raw.marketplace_id, settled_aged_raw.currency_code, settled_aged_raw.aged_total FROM settled_aged_raw ORDER BY settled_aged_raw.marketplace_id, settled_aged_raw.charge_month DESC ), cogs AS ( SELECT product_cost_crosswalk.marketplace_id, product_cost_crosswalk.asin, max(product_cost_crosswalk.cogs_landed) AS cogs_landed, max(product_cost_crosswalk.cogs_currency) AS cogs_currency, max(product_cost_crosswalk.brand) AS brand FROM analytics.product_cost_crosswalk GROUP BY product_cost_crosswalk.marketplace_id, product_cost_crosswalk.asin ) SELECT ih.marketplace_id, ih.country_code, ih.country_name, ih.asin, ih.product_name, c.brand, ih.afn_fulfillable_quantity, ih.afn_reserved_quantity, ih.afn_total_quantity, ih.afn_inbound_total, ih.units_30d, ih.units_per_day, ih.days_on_hand_fulfillable AS days_of_cover, COALESCE(ag.units_aged_271_plus, 0::bigint) AS units_aged_271_plus, COALESCE(ag.units_aged_365_plus, 0::bigint) AS units_aged_365_plus, ag.age_snapshot_date, round(COALESCE(st.storage_base_gbp, 0::numeric), 2) AS storage_base_gbp, round(COALESCE(p.aged_surcharge, 0::numeric), 2) AS aged_surcharge_in_cm3_gbp, round(COALESCE(sa.aged_total * safx.rate * ag.units_aged_271_plus::numeric / NULLIF(at.tot, 0::numeric), 0::numeric), 2) AS aged_surcharge_est_gbp, st.charge_month, p.cm3, p.cm3_margin_pct, p.storage_source, p.confidence, round(p.cm3 + COALESCE(p.storage_base, 0::numeric) + COALESCE(p.aged_surcharge, 0::numeric), 2) AS cm3_pre_storage, round(ih.afn_fulfillable_quantity::numeric * c.cogs_landed * COALESCE(cfx.rate, 1::numeric), 2) AS capital_tied_up_gbp, p.cm3 IS NOT NULL AND p.cm3 < 0::numeric AND (p.cm3 + COALESCE(p.storage_base, 0::numeric) + COALESCE(p.aged_surcharge, 0::numeric)) >= 0::numeric AS is_storage_loss_maker, COALESCE(p.cm3, 0::numeric) < 0::numeric OR ih.days_on_hand_fulfillable > 365::numeric OR ih.days_on_hand_fulfillable IS NULL AS exit_trigger FROM analytics.inventory_health_by_asin ih LEFT JOIN stor st ON st.marketplace_id = ih.marketplace_id AND st.asin = ih.asin LEFT JOIN age ag ON ag.marketplace_id = ih.marketplace_id AND ag.asin = ih.asin LEFT JOIN aged_tot at ON at.marketplace_id = ih.marketplace_id LEFT JOIN settled_aged sa ON sa.marketplace_id = ih.marketplace_id LEFT JOIN fx_map safx ON safx.ccy = TRIM(BOTH FROM sa.currency_code) LEFT JOIN analytics.product_profitability_30d p ON p.marketplace_id = ih.marketplace_id AND p.asin = ih.asin LEFT JOIN cogs c ON c.marketplace_id = ih.marketplace_id AND c.asin = ih.asin LEFT JOIN fx_map cfx ON cfx.ccy = TRIM(BOTH FROM c.cogs_currency);",
+    "analytics.storage_reconciliation": "WITH fe_storage AS ( SELECT financial_events.marketplace_id, financial_events.currency_code, (date_trunc('month'::text, financial_events.posted_date) - '1 mon'::interval)::date AS charge_month, sum(financial_events.amount) FILTER (WHERE financial_events.event_subtype = 'FBAStorageFee'::text AND financial_events.fee_description = 'FBAStorageFee'::text) AS settled_base, sum(financial_events.amount) FILTER (WHERE financial_events.event_subtype = 'FBALongTermStorageFee'::text AND financial_events.fee_description = 'FBALongTermStorageFee'::text) AS settled_aged, sum(financial_events.amount) FILTER (WHERE financial_events.event_subtype = ANY (ARRAY['STARStorageFee'::text, 'AmazonUpstreamStorageTransportationFee'::text])) AS awd_storage FROM brain.financial_events WHERE financial_events.event_subtype = ANY (ARRAY['FBAStorageFee'::text, 'FBALongTermStorageFee'::text, 'STARStorageFee'::text, 'AmazonUpstreamStorageTransportationFee'::text]) GROUP BY financial_events.marketplace_id, financial_events.currency_code, ((date_trunc('month'::text, financial_events.posted_date) - '1 mon'::interval)::date) ), alloc AS ( SELECT storage_settled_by_asin.marketplace_id, storage_settled_by_asin.currency_code, storage_settled_by_asin.charge_month, sum(storage_settled_by_asin.storage_base_allocated) AS allocated_base FROM analytics.storage_settled_by_asin GROUP BY storage_settled_by_asin.marketplace_id, storage_settled_by_asin.currency_code, storage_settled_by_asin.charge_month ) SELECT f.marketplace_id, f.charge_month, f.currency_code, round(COALESCE(f.settled_base, 0::numeric), 2) AS settled_base, round(COALESCE(f.settled_aged, 0::numeric), 2) AS settled_aged, round(COALESCE(a.allocated_base, 0::numeric), 2) AS allocated_base, round(COALESCE(a.allocated_base, 0::numeric) - COALESCE(f.settled_base, 0::numeric), 2) AS base_variance_abs, CASE WHEN COALESCE(f.settled_base, 0::numeric) <> 0::numeric THEN round(100.0 * (COALESCE(a.allocated_base, 0::numeric) - f.settled_base) / f.settled_base, 2) ELSE NULL::numeric END AS base_variance_pct, round(COALESCE(f.awd_storage, 0::numeric), 2) AS awd_storage, COALESCE(f.settled_base, 0::numeric) <> 0::numeric AND a.allocated_base IS NULL AS base_unallocated, CASE WHEN COALESCE(f.settled_base, 0::numeric) = 0::numeric THEN 'no_settlement'::text WHEN a.allocated_base IS NULL THEN 'unallocated'::text WHEN abs(COALESCE(a.allocated_base, 0::numeric) - f.settled_base) <= (0.05 * f.settled_base) THEN 'pass'::text WHEN abs(COALESCE(a.allocated_base, 0::numeric) - f.settled_base) <= (0.15 * f.settled_base) THEN 'warn'::text ELSE 'fail'::text END AS confidence FROM fe_storage f LEFT JOIN alloc a ON a.marketplace_id = f.marketplace_id AND a.currency_code = f.currency_code::text AND a.charge_month = f.charge_month;",
+    "analytics.storage_settled_by_asin": "WITH mkt_ccy(marketplace_id, currency_code) AS ( VALUES ('ATVPDKIKX0DER'::text,'USD'::text), ('A1F83G8C2ARO7P'::text,'GBP'::text) ), settled AS ( SELECT fe.marketplace_id, mc.currency_code, (date_trunc('month'::text, fe.posted_date) - '1 mon'::interval)::date AS charge_month, sum(fe.amount) AS base_total FROM brain.financial_events fe JOIN mkt_ccy mc ON mc.marketplace_id = fe.marketplace_id AND mc.currency_code = fe.currency_code::text WHERE fe.event_subtype = 'FBAStorageFee'::text AND fe.fee_description = 'FBAStorageFee'::text GROUP BY fe.marketplace_id, mc.currency_code, ((date_trunc('month'::text, fe.posted_date) - '1 mon'::interval)::date) ), dims AS ( SELECT fba_item_dimensions.marketplace_id, fba_item_dimensions.asin, max(fba_item_dimensions.item_volume_m3) AS item_volume_m3 FROM brain.fba_item_dimensions GROUP BY fba_item_dimensions.marketplace_id, fba_item_dimensions.asin ), basis AS ( SELECT ih.marketplace_id, ih.asin, ih.product_name, GREATEST(COALESCE(ih.afn_total_quantity, 0::bigint) - COALESCE(ih.afn_inbound_total, 0::bigint), 0::bigint) AS fc_units, GREATEST(COALESCE(ih.afn_total_quantity, 0::bigint) - COALESCE(ih.afn_inbound_total, 0::bigint), 0::bigint)::numeric * COALESCE(dm.item_volume_m3, 0::numeric) AS volume_basis_m3 FROM analytics.inventory_health_by_asin ih LEFT JOIN dims dm ON dm.asin = ih.asin AND dm.marketplace_id = ih.marketplace_id ), tot AS ( SELECT basis.marketplace_id, sum(basis.volume_basis_m3) AS basis_sum FROM basis GROUP BY basis.marketplace_id ) SELECT s.charge_month, b.marketplace_id, b.asin, b.product_name, s.currency_code, b.fc_units, round(b.volume_basis_m3, 6) AS volume_basis_m3, round(s.base_total * b.volume_basis_m3 / NULLIF(t.basis_sum, 0::numeric), 4) AS storage_base_allocated, round(s.base_total, 2) AS marketplace_settled_base, 'volume_share'::text AS allocation_method, t.basis_sum = 0::numeric OR b.volume_basis_m3 = 0::numeric AS basis_missing FROM settled s JOIN basis b ON b.marketplace_id = s.marketplace_id JOIN tot t ON t.marketplace_id = s.marketplace_id;",
+    "analytics.system_health": "SELECT 'freshness'::text AS signal, fg.object AS detail, CASE WHEN fg.is_fresh IS NULL THEN 'n/a'::text WHEN fg.is_fresh THEN 'ok'::text ELSE 'STALE'::text END AS status, fg.hours_since_last_success AS value, fg.threshold_hours::numeric AS threshold FROM analytics.freshness_gate fg WHERE fg.threshold_hours IS NOT NULL UNION ALL SELECT 'decisions_awaiting_outcome'::text AS signal, 'shipped >21d, outcome still pending'::text AS detail, CASE WHEN count(*) = 0 THEN 'ok'::text ELSE 'REVIEW'::text END AS status, count(*)::numeric AS value, 0::numeric AS threshold FROM ops.decision_log WHERE decision_log.outcome_status = 'pending'::text AND decision_log.shipped_at IS NOT NULL AND decision_log.shipped_at <= (now() - '21 days'::interval);",
+    "analytics.trade_payables": "WITH cfg AS ( SELECT config.reporting_currency FROM meta.config WHERE config.id = 1 ), po AS ( SELECT p.po_id, p.po_number, p.supplier_id, p.status, p.payment_status, p.currency, p.expected_arrival_date, COALESCE(p.total_value, 0::numeric) - CASE WHEN p.deposit_paid_at IS NOT NULL THEN COALESCE(p.deposit_amount, 0::numeric) ELSE 0::numeric END - CASE WHEN p.balance_paid_at IS NOT NULL THEN COALESCE(p.balance_amount, 0::numeric) ELSE 0::numeric END AS outstanding_native FROM brain.purchase_orders p WHERE p.status <> 'cancelled'::text AND p.payment_status <> 'paid_in_full'::text ) SELECT po.po_id, po.po_number, po.supplier_id, s.name AS supplier_name, po.status, po.payment_status, po.currency, po.outstanding_native, po.outstanding_native * analytics.fx_lookup(CURRENT_DATE, po.currency, cfg.reporting_currency) AS outstanding_reporting, po.expected_arrival_date, cfg.reporting_currency FROM po JOIN brain.supplier_master s ON s.supplier_id = po.supplier_id CROSS JOIN cfg;",
+    "analytics.us_tariff_exposure": "SELECT p.asin, p.brand, p.units_settled, p.revenue_ex_vat, p.import_duty AS import_duty_gbp_30d, p.import_duty_pct, p.duty_source, d.hs_code_us, round(p.import_duty * (p.import_duty_pct + 0.10) / NULLIF(p.import_duty_pct, 0::numeric), 2) AS import_duty_at_plus_10pp, p.cm3, p.cm3_margin_pct FROM analytics.product_profitability_30d p LEFT JOIN analytics.sku_us_duty d ON d.asin = p.asin WHERE p.marketplace_id = 'ATVPDKIKX0DER'::text AND p.revenue_ex_vat > 0::numeric ORDER BY p.import_duty DESC;",
+    "brain.po_committed_inventory": "SELECT COALESCE(l.asin, sm.asin) AS asin, l.serves_region, sum( CASE WHEN p.status = ANY (ARRAY['placed'::text, 'confirmed'::text, 'in_production'::text]) THEN GREATEST(l.qty_ordered - l.qty_received, 0) ELSE 0 END) AS committed_clean_units, sum( CASE WHEN p.status = ANY (ARRAY['shipped'::text, 'at_destination'::text]) THEN GREATEST(l.qty_ordered - l.qty_received, 0) ELSE 0 END) AS committed_in_transit_units, count(DISTINCT p.po_id) AS open_po_count, min(p.expected_arrival_date) AS earliest_expected_arrival FROM brain.purchase_order_lines l JOIN brain.purchase_orders p ON p.po_id = l.po_id LEFT JOIN brain.sku_master sm ON sm.ean = l.ean WHERE l.line_type = 'product'::text AND (p.status = ANY (ARRAY['placed'::text, 'confirmed'::text, 'in_production'::text, 'shipped'::text, 'at_destination'::text])) AND (l.line_status = ANY (ARRAY['open'::text, 'partial'::text])) GROUP BY (COALESCE(l.asin, sm.asin)), l.serves_region;",
+    "brain.refund_events": "SELECT fe.event_id, fe.marketplace_id, fe.event_type, fe.event_subtype, fe.posted_date, fe.amazon_order_id, fe.seller_order_id, fe.sku, fe.asin, fe.amount, fe.direction, fe.original_amount, fe.currency_code, fe.fee_description, fe.event_hash, fe.raw_id, fe.ingested_at, o.purchase_date AS original_purchase_date FROM brain.financial_events fe LEFT JOIN brain.orders o ON o.amazon_order_id = fe.amazon_order_id AND o.marketplace_id = fe.marketplace_id WHERE fe.event_type = ANY (ARRAY['RefundEvent'::text, 'GuaranteeClaimEvent'::text, 'ChargebackEvent'::text]);",
+    "brain.sku_effective_terms": "SELECT sm.sku_master_id, sm.asin, sm.seller_sku, sm.ean, sm.brand, sm.status AS sku_status, sm.parent_asin, sm.cogs_landed, sm.cogs_currency, sm.fba_fee, sm.launched, sm.marketplace, COALESCE(sm.moq, sup.moq) AS effective_moq, COALESCE(sm.lead_time_days, sup.lead_time_days) AS effective_lead_time_days, sup.supplier_id, sup.name AS supplier_name, sup.country AS supplier_country, sup.city AS supplier_city, sup.payment_terms, sup.incoterms, sup.currency AS supplier_invoice_currency, sup.status AS supplier_status FROM brain.sku_master sm LEFT JOIN brain.supplier_master sup ON sup.supplier_id = sm.supplier_id;",
+    "meta.sync_freshness": "WITH per_object AS ( SELECT sync_run.object, sync_run.source, max(sync_run.finished_at) FILTER (WHERE sync_run.status = 'success'::text) AS last_success_at, max(sync_run.started_at) AS last_run_started_at, (array_agg(sync_run.status ORDER BY sync_run.started_at DESC NULLS LAST))[1] AS last_run_status, count(*) FILTER (WHERE sync_run.status = 'failed'::text AND sync_run.started_at > (now() - '24:00:00'::interval)) AS failures_last_24h, count(*) FILTER (WHERE sync_run.status = 'success'::text AND sync_run.started_at > (now() - '7 days'::interval)) AS successes_last_7d FROM meta.sync_run WHERE sync_run.object IS NOT NULL GROUP BY sync_run.object, sync_run.source ) SELECT object, source, last_success_at, last_run_started_at, last_run_status, failures_last_24h, successes_last_7d, CASE object WHEN 'orders_report'::text THEN 25 WHEN 'sales_traffic_report'::text THEN 25 WHEN 'financial_events'::text THEN 25 WHEN 'settlement_report'::text THEN 25 WHEN 'fba_inventory_snapshot'::text THEN 8 * 24 WHEN 'fba_storage_fees'::text THEN 35 * 24 WHEN 'fba_returns'::text THEN 8 * 24 WHEN 'fba_item_dimensions'::text THEN 35 * 24 WHEN 'restock_engine'::text THEN 8 * 24 WHEN 'master_import'::text THEN NULL::integer WHEN 'purchase_orders'::text THEN NULL::integer WHEN 'search_query_performance_report'::text THEN 8 * 24 ELSE NULL::integer END AS expected_max_hours_since_success, round(EXTRACT(epoch FROM now() - last_success_at) / 3600.0, 1) AS hours_since_last_success FROM per_object ORDER BY object, source;"
+  },
+  "functions": {
+    "analytics.fn_us_duty_rate(p_hs text, p_origin text, p_on date)": "CREATE OR REPLACE FUNCTION analytics.fn_us_duty_rate(p_hs text, p_origin text, p_on date) RETURNS numeric LANGUAGE sql STABLE AS $function$ WITH hsd AS (SELECT regexp_replace(COALESCE(p_hs,''), '[^0-9]', '', 'g') AS d), base AS ( SELECT b.general_rate_pct AS pct FROM brain.hts_base_rate b, hsd WHERE b.effective_from <= p_on AND hsd.d LIKE regexp_replace(b.hs10,'[^0-9]','','g') || '%' AND length(regexp_replace(b.hs10,'[^0-9]','','g')) > 0 ORDER BY length(regexp_replace(b.hs10,'[^0-9]','','g')) DESC, b.effective_from DESC LIMIT 1 ), ov AS ( SELECT COALESCE(SUM(CASE WHEN o.is_exclusion THEN -o.add_pct ELSE o.add_pct END),0) AS pct FROM brain.tariff_overlay o, hsd WHERE (o.origin_country = COALESCE(p_origin,'') OR o.origin_country = '*') AND o.effective_from <= p_on AND (o.effective_to IS NULL OR o.effective_to > p_on) AND hsd.d LIKE regexp_replace(o.hs_prefix,'[^0-9]','','g') || '%' ) SELECT CASE WHEN (SELECT pct FROM base) IS NULL THEN NULL ELSE (SELECT pct FROM base) + (SELECT pct FROM ov) END; $function$",
+    "analytics.fx_lookup(p_rate_date date, p_from_currency character, p_to_currency character)": "CREATE OR REPLACE FUNCTION analytics.fx_lookup(p_rate_date date, p_from_currency character, p_to_currency character) RETURNS numeric LANGUAGE plpgsql STABLE AS $function$ DECLARE v_rate NUMERIC; BEGIN IF p_from_currency = p_to_currency THEN RETURN 1.0; END IF; SELECT rate INTO v_rate FROM meta.fx_rates WHERE base_currency = p_from_currency AND quote_currency = p_to_currency AND rate_date <= p_rate_date ORDER BY rate_date DESC LIMIT 1; -- If we don't have a direct rate, try inverse (1 / opposite direction). IF v_rate IS NULL THEN SELECT 1.0 / NULLIF(rate, 0) INTO v_rate FROM meta.fx_rates WHERE base_currency = p_to_currency AND quote_currency = p_from_currency AND rate_date <= p_rate_date ORDER BY rate_date DESC LIMIT 1; END IF; RETURN v_rate; -- may be NULL if no rate exists; caller should COALESCE. END; $function$",
+    "brain._marketplace_to_market(p_marketplace_id text)": "CREATE OR REPLACE FUNCTION brain._marketplace_to_market(p_marketplace_id text) RETURNS text LANGUAGE sql IMMUTABLE AS $function$ SELECT CASE p_marketplace_id WHEN 'A1F83G8C2ARO7P' THEN 'uk' -- UK WHEN 'ATVPDKIKX0DER' THEN 'usa' -- US -- Other marketplaces map to NULL in v1; the refresh function filters -- them out so they never become 'eu' guesses with one-marketplace data. ELSE NULL END; $function$",
+    "brain.log_purchase_order_status_change()": "CREATE OR REPLACE FUNCTION brain.log_purchase_order_status_change() RETURNS trigger LANGUAGE plpgsql AS $function$ BEGIN INSERT INTO brain.purchase_order_status_history (po_id, from_status, to_status, change_source) VALUES ( NEW.po_id, OLD.status, NEW.status, COALESCE(current_setting('app.change_source', true), current_user) ); RETURN NEW; END; $function$",
+    "brain.refresh_demand_forecast_modeled(p_horizon_months integer)": "CREATE OR REPLACE FUNCTION brain.refresh_demand_forecast_modeled(p_horizon_months integer DEFAULT 12) RETURNS TABLE(rows_inserted integer, distinct_skus integer, snapshot_date date) LANGUAGE plpgsql SET statement_timeout TO '600s' AS $function$ #variable_conflict use_column DECLARE v_today DATE := CURRENT_DATE; v_first_month DATE := date_trunc('month', CURRENT_DATE)::date + INTERVAL '1 month'; v_rows_inserted INTEGER; v_distinct_skus INTEGER; BEGIN -- Demote any existing 'data_lake_v1' snapshot for today (or all prior -- snapshots if this is the first run today). UPDATE brain.demand_forecast SET is_current = FALSE, updated_at = NOW() WHERE source = 'data_lake_v1' AND is_current; -- Compute the new snapshot. WITH monthly_sales AS ( SELECT marketplace_id, child_asin, date_trunc('month', metric_date)::date AS month, SUM(units_ordered)::numeric AS units FROM brain.sales_traffic_daily WHERE child_asin IS NOT NULL -- Only the last ~15 months are ever probed by the year-ago join -- below; bounding here keeps the CTE small as the lake grows. AND metric_date >= (date_trunc('month', v_today) - INTERVAL '15 months')::date GROUP BY marketplace_id, child_asin, date_trunc('month', metric_date) ), trend_28d AS ( SELECT marketplace_id, child_asin, SUM(CASE WHEN metric_date BETWEEN v_today - INTERVAL '28 days' AND v_today - INTERVAL '1 day' THEN units_ordered ELSE 0 END)::numeric AS recent_28d, SUM(CASE WHEN metric_date BETWEEN v_today - INTERVAL '393 days' AND v_today - INTERVAL '366 days' THEN units_ordered ELSE 0 END)::numeric AS year_ago_28d FROM brain.sales_traffic_daily WHERE child_asin IS NOT NULL AND metric_date >= v_today - INTERVAL '400 days' GROUP BY marketplace_id, child_asin ), trend_factor AS ( SELECT marketplace_id, child_asin, recent_28d, year_ago_28d, CASE WHEN year_ago_28d > 0 THEN GREATEST(0.25, LEAST(4.0, recent_28d / year_ago_28d)) ELSE 1.0 END AS factor FROM trend_28d ), horizon AS ( SELECT generate_series(0, p_horizon_months - 1) AS k ), forecast_months AS ( SELECT (v_first_month + (k * INTERVAL '1 month'))::date AS forecast_month FROM horizon ), active_skus AS ( SELECT DISTINCT marketplace_id, child_asin FROM brain.sales_traffic_daily WHERE child_asin IS NOT NULL AND (metric_date >= v_today - INTERVAL '60 days' OR metric_date BETWEEN v_today - INTERVAL '395 days' AND v_today - INTERVAL '335 days') ), last_year_lookup AS ( -- Was a correlated scalar subquery per (marketplace, ASIN) x month; -- now a one-to-one LEFT JOIN on the year-ago month. monthly_sales has -- a single row per (marketplace, ASIN, month), so this is identical. SELECT ms.marketplace_id, ms.child_asin, fm.forecast_month, lym.units AS last_year_units FROM active_skus ms CROSS JOIN forecast_months fm LEFT JOIN monthly_sales lym ON lym.marketplace_id = ms.marketplace_id AND lym.child_asin = ms.child_asin AND lym.month = (fm.forecast_month - INTERVAL '1 year')::date ), sku_map AS ( SELECT DISTINCT asin AS child_asin, ean FROM brain.sku_master WHERE asin IS NOT NULL ), forecast_rows AS ( SELECT ly.marketplace_id, ly.child_asin, ly.forecast_month, ly.last_year_units, COALESCE(tf.factor, 1.0) AS factor, COALESCE(tf.recent_28d, 0) AS recent_28d, CASE WHEN ly.last_year_units IS NOT NULL THEN GREATEST(0, ROUND(ly.last_year_units * COALESCE(tf.factor, 1.0), 3)) WHEN COALESCE(tf.recent_28d, 0) > 0 THEN GREATEST(0, ROUND(tf.recent_28d * (EXTRACT(DAY FROM (ly.forecast_month + INTERVAL '1 month' - INTERVAL '1 day'))::numeric / 28), 3)) ELSE NULL END AS units_forecast FROM last_year_lookup ly LEFT JOIN trend_factor tf ON tf.marketplace_id = ly.marketplace_id AND tf.child_asin = ly.child_asin ) INSERT INTO brain.demand_forecast ( snapshot_date, source, is_current, ean, asin, market, forecast_month, units_forecast, source_ref ) SELECT v_today, 'data_lake_v1', TRUE, sm.ean, fr.child_asin, brain._marketplace_to_market(fr.marketplace_id), fr.forecast_month, fr.units_forecast, format('data_lake_v1 last_year=%s factor=%s recent_28d=%s', COALESCE(fr.last_year_units::text, 'null'), fr.factor::text, fr.recent_28d::text) FROM forecast_rows fr JOIN sku_map sm USING (child_asin) WHERE fr.units_forecast IS NOT NULL AND fr.units_forecast > 0 AND brain._marketplace_to_market(fr.marketplace_id) IS NOT NULL ON CONFLICT (snapshot_date, source, ean, market, forecast_month) DO UPDATE SET units_forecast = EXCLUDED.units_forecast, asin = EXCLUDED.asin, source_ref = EXCLUDED.source_ref, updated_at = NOW(), is_current = TRUE; GET DIAGNOSTICS v_rows_inserted = ROW_COUNT; SELECT COUNT(DISTINCT ean) INTO v_distinct_skus FROM brain.demand_forecast WHERE source = 'data_lake_v1' AND is_current; RETURN QUERY SELECT v_rows_inserted, v_distinct_skus, v_today; END; $function$",
+    "meta.exposed_schemas_check()": "CREATE OR REPLACE FUNCTION meta.exposed_schemas_check() RETURNS TABLE(schema_name text, recommended text, currently_exposed boolean) LANGUAGE plpgsql STABLE AS $function$ BEGIN -- This is best-effort: PostgREST exposure config lives in Supabase's -- internal settings, not in pg_catalog. We just list what *should* be -- exposed; the smoke test has the actual check via the REST API. RETURN QUERY SELECT 'analytics'::TEXT, 'expose'::TEXT, FALSE UNION ALL SELECT 'meta'::TEXT, 'expose'::TEXT, FALSE UNION ALL SELECT 'ops'::TEXT, 'optional'::TEXT, FALSE UNION ALL SELECT 'brain'::TEXT, 'do_not_expose'::TEXT, FALSE UNION ALL SELECT 'raw'::TEXT, 'do_not_expose'::TEXT, FALSE; END; $function$",
+    "meta.set_updated_at()": "CREATE OR REPLACE FUNCTION meta.set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $function$ BEGIN NEW.updated_at = NOW(); RETURN NEW; END; $function$",
+    "ops.refresh_all_daily()": "CREATE OR REPLACE FUNCTION ops.refresh_all_daily() RETURNS void LANGUAGE plpgsql AS $function$ BEGIN PERFORM ops.refresh_amazon_daily(); -- Future: PERFORM ops.refresh_tiktok_daily(); -- Future: PERFORM ops.refresh_shopify_daily(); END; $function$",
+    "ops.refresh_amazon_daily(p_from_date date, p_to_date date)": "CREATE OR REPLACE FUNCTION ops.refresh_amazon_daily(p_from_date date DEFAULT NULL::date, p_to_date date DEFAULT NULL::date) RETURNS TABLE(rollup_table text, rows_affected bigint) LANGUAGE plpgsql AS $function$ DECLARE v_from DATE; v_to DATE; v_summary_rows BIGINT; v_asin_rows BIGINT; BEGIN -- Default window: last 60 completed days. Caller can override. v_from := COALESCE(p_from_date, CURRENT_DATE - INTERVAL '60 days'); v_to := COALESCE(p_to_date, CURRENT_DATE - INTERVAL '1 day'); -- HARD GUARD: never roll up CURRENT_DATE. IF v_to >= CURRENT_DATE THEN v_to := CURRENT_DATE - INTERVAL '1 day'; END IF; -- Marketplace summary INSERT INTO ops.amazon_daily_summary ( marketplace_id, metric_date, currency_code, ordered_product_sales, ordered_product_sales_b2b, units_ordered, units_ordered_b2b, sessions, sessions_b2b, page_views, page_views_b2b, weighted_unit_session_pct, distinct_asins, distinct_skus, computed_at ) SELECT marketplace_id, metric_date, currency_code, SUM(ordered_product_sales), SUM(ordered_product_sales_b2b), SUM(units_ordered), SUM(units_ordered_b2b), SUM(sessions), SUM(sessions_b2b), SUM(page_views), SUM(page_views_b2b), CASE WHEN SUM(sessions) > 0 THEN SUM(units_ordered)::NUMERIC / NULLIF(SUM(sessions), 0) ELSE NULL END, COUNT(DISTINCT child_asin), COUNT(DISTINCT sku), NOW() FROM brain.sales_traffic_daily WHERE metric_date BETWEEN v_from AND v_to AND metric_date < CURRENT_DATE GROUP BY marketplace_id, metric_date, currency_code ON CONFLICT (marketplace_id, metric_date) DO UPDATE SET currency_code = EXCLUDED.currency_code, ordered_product_sales = EXCLUDED.ordered_product_sales, ordered_product_sales_b2b = EXCLUDED.ordered_product_sales_b2b, units_ordered = EXCLUDED.units_ordered, units_ordered_b2b = EXCLUDED.units_ordered_b2b, sessions = EXCLUDED.sessions, sessions_b2b = EXCLUDED.sessions_b2b, page_views = EXCLUDED.page_views, page_views_b2b = EXCLUDED.page_views_b2b, weighted_unit_session_pct = EXCLUDED.weighted_unit_session_pct, distinct_asins = EXCLUDED.distinct_asins, distinct_skus = EXCLUDED.distinct_skus, computed_at = NOW(); GET DIAGNOSTICS v_summary_rows = ROW_COUNT; -- ASIN-level INSERT INTO ops.amazon_daily_by_asin ( marketplace_id, metric_date, parent_asin, child_asin, currency_code, ordered_product_sales, units_ordered, sessions, page_views, unit_session_percentage, buy_box_percentage, computed_at ) SELECT marketplace_id, metric_date, parent_asin, child_asin, currency_code, SUM(ordered_product_sales), SUM(units_ordered), SUM(sessions), SUM(page_views), AVG(unit_session_percentage), AVG(buy_box_percentage), NOW() FROM brain.sales_traffic_daily WHERE metric_date BETWEEN v_from AND v_to AND metric_date < CURRENT_DATE GROUP BY marketplace_id, metric_date, parent_asin, child_asin, currency_code ON CONFLICT (marketplace_id, metric_date, child_asin) DO UPDATE SET parent_asin = EXCLUDED.parent_asin, currency_code = EXCLUDED.currency_code, ordered_product_sales = EXCLUDED.ordered_product_sales, units_ordered = EXCLUDED.units_ordered, sessions = EXCLUDED.sessions, page_views = EXCLUDED.page_views, unit_session_percentage = EXCLUDED.unit_session_percentage, buy_box_percentage = EXCLUDED.buy_box_percentage, computed_at = NOW(); GET DIAGNOSTICS v_asin_rows = ROW_COUNT; RETURN QUERY VALUES ('ops.amazon_daily_summary'::TEXT, v_summary_rows), ('ops.amazon_daily_by_asin'::TEXT, v_asin_rows); END; $function$"
+  }
+}

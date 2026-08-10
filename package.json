@@ -33,6 +33,7 @@
   "scripts": {
     "setup": "tsx src/cli/setup.ts",
     "migrate": "tsx src/cli/migrate.ts",
+    "schema-fingerprint": "tsx src/cli/schema-fingerprint.ts",
     "smoke": "tsx src/cli/smoke.ts",
     "backfill": "tsx src/cli/backfill.ts",
     "backfill:amazon": "tsx src/cli/backfill.ts --source amazon",
