@@ -247,8 +247,10 @@
         "CREATE INDEX idx_ads_sp_st_xwalk ON brain.ads_sp_searchterm_daily USING btree (profile_id, campaign_id, ad_group_id, metric_date)",
         "CREATE UNIQUE INDEX ads_sp_searchterm_daily_pkey ON brain.ads_sp_searchterm_daily USING btree (metric_date, campaign_id, ad_group_id, entity_key, search_term)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.ads_sp_targeting_daily": {
       "columns": [
@@ -288,8 +290,10 @@
         "CREATE INDEX idx_ads_sp_tgt_metric_date ON brain.ads_sp_targeting_daily USING btree (metric_date DESC)",
         "CREATE UNIQUE INDEX ads_sp_targeting_daily_pkey ON brain.ads_sp_targeting_daily USING btree (metric_date, campaign_id, ad_group_id, entity_key)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.awd_inventory_snapshot": {
       "columns": [
