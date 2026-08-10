@@ -56,6 +56,7 @@ import { getPgClient } from '../lib/supabase.js';
 import type { Client as PgClient } from 'pg';
 import { AdsApiClient } from '../lib/ads-api/client.js';
 import { getProfiles, type AdsProfile } from '../lib/ads-api/profiles.js';
+import { completedFromProductSets } from '../lib/ads-api/completed-pairs.js';
 import { ingestSpDaily } from '../lib/ads-api/sp-ingest.js';
 import { ingestSdDaily } from '../lib/ads-api/sd-ingest.js';
 import { ingestSbDaily } from '../lib/ads-api/sb-ingest.js';
@@ -258,6 +259,9 @@ async function main(): Promise<void> {
                 totals[product] += r.rows;
               }
             }
+            // Mark every pulled (profile, date, product) — including empty
+            // reports — so the next --skip-existing run resumes past them.
+            await recordPullMarkers(activePg, String(outcome.profile.profileId), date, outcome.byProduct);
           } else {
             console.error(`  Profile ${profileLabel}: FAILED — ${outcome.error.message.split('\n')[0]}`);
             failures.push(outcome);
@@ -445,16 +449,58 @@ async function loadCompletedPairs(
           AND metric_date BETWEEN $2 AND $3`,
       [profileIds, fromDate, toDate],
     );
-    productSets.push(new Set(rows.map((r) => `${r.profile_id}|${r.metric_date}`)));
+    const set = new Set(rows.map((r) => `${r.profile_id}|${r.metric_date}`));
+    // Also treat a (profile, date) as complete for this product when a pull
+    // marker exists — covers reports that came back empty (no ad activity),
+    // which would otherwise never land a row and get re-pulled every run.
+    try {
+      const { rows: mrows } = await pg.query<{ profile_id: string; metric_date: string }>(
+        `SELECT profile_id, to_char(metric_date, 'YYYY-MM-DD') AS metric_date
+           FROM meta.ads_pull_marker
+          WHERE profile_id = ANY($1)
+            AND ad_product = $2
+            AND metric_date BETWEEN $3 AND $4`,
+        [profileIds, product, fromDate, toDate],
+      );
+      for (const r of mrows) set.add(`${r.profile_id}|${r.metric_date}`);
+    } catch (err) {
+      // meta.ads_pull_marker not migrated yet (undefined_table): degrade to
+      // row-based completion rather than aborting the whole run.
+      if ((err as { code?: string }).code !== '42P01') throw err;
+    }
+    productSets.push(set);
   }
-  if (productSets.length === 0) return new Set();
-  // A pair is complete only when it appears in every product's set.
-  const [first, ...rest] = productSets;
-  const completed = new Set<string>();
-  for (const key of first!) {
-    if (rest.every((s) => s.has(key))) completed.add(key);
+  return completedFromProductSets(productSets);
+}
+
+/**
+ * Upsert a pull marker for each product actually pulled for a (profile, date),
+ * including zero-row reports, so --skip-existing resumes past empty dates.
+ */
+async function recordPullMarkers(
+  pg: PgClient,
+  profileId: string,
+  date: string,
+  byProduct: ProfileDateSuccess['byProduct'],
+): Promise<void> {
+  const values: string[] = [];
+  const params: unknown[] = [];
+  let i = 1;
+  for (const product of ['SP', 'SD', 'SB'] as AdProductKey[]) {
+    const r = byProduct[product];
+    if (r) {
+      values.push(`($${i++}, $${i++}, $${i++}, $${i++})`);
+      params.push(profileId, date, product, r.rows);
+    }
   }
-  return completed;
+  if (values.length === 0) return;
+  await pg.query(
+    `INSERT INTO meta.ads_pull_marker (profile_id, metric_date, ad_product, rows_ingested)
+     VALUES ${values.join(', ')}
+     ON CONFLICT (profile_id, metric_date, ad_product)
+       DO UPDATE SET rows_ingested = EXCLUDED.rows_ingested, pulled_at = now()`,
+    params,
+  );
 }
 
 function resolveDates(
