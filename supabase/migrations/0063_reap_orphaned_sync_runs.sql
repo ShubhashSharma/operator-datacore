@@ -29,6 +29,12 @@
 -- --from/--to backfill can legitimately run for hours (~9 min per profile-date)
 -- and must never be reaped out from under itself. Nothing in the repo runs
 -- longer than a day.
+--
+-- p_max_age must stay under ~24 days: finished_at is stamped as
+-- started_at + p_max_age, and duration_ms is an INT4 that overflows beyond
+-- 2,147,483,647 ms. The 24h default leaves three orders of magnitude of head
+-- room; widening duration_ms to BIGINT would remove the constraint entirely
+-- and is worth doing separately.
 -- ============================================================================
 
 BEGIN;
@@ -42,7 +48,15 @@ AS $$
   WITH reaped AS (
     UPDATE meta.sync_run
        SET status        = 'failed',
-           finished_at   = NOW(),
+           -- NOT NOW(). meta.sync_run.duration_ms is GENERATED ALWAYS AS
+           --   (EXTRACT(epoch FROM (finished_at - started_at)) * 1000)::integer
+           -- an INT4, which overflows past ~24.8 days of run length. Stamping
+           -- NOW() on an orphan that started 40 days ago computes 3,451,196,525
+           -- ms and the UPDATE fails outright with "integer out of range" --
+           -- which is exactly how this migration failed on first application.
+           -- The abandonment threshold is also the more honest timestamp: we
+           -- do not know when the process died, only that it was gone by then.
+           finished_at   = LEAST(NOW(), started_at + p_max_age),
            error_message = COALESCE(error_message, '') ||
              'abandoned: still ''running'' ' || p_max_age::text ||
              ' after started_at; process exited before the closing UPDATE ' ||
