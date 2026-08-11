@@ -47,6 +47,7 @@
 import { createHash } from 'node:crypto';
 import { Client as PgClient } from 'pg';
 import { SpApiClient } from './client.js';
+import { partitionByOrderPresence, shouldReplaceWindow } from './finances-dedup.js';
 
 // ---------------------------------------------------------------------------
 // SP-API response shapes — narrowed to the fields we actually read. There are
@@ -499,6 +500,8 @@ export interface IngestFinancialEventsResult {
   rowsParsed: number;
   rowsUpserted: number;
   rowsSkippedDuplicate: number;
+  /** Order-less rows deleted by the window-replace (see finances-dedup.ts). */
+  rowsReplaced: number;
   byEventType: Record<string, number>;
 }
 
@@ -514,6 +517,9 @@ export async function ingestFinancialEventsWindow(
   let rowsParsed = 0;
   let rowsUpserted = 0;
   let rowsSkippedDuplicate = 0;
+  // Window-replace bookkeeping for order-less events (see step 2b below).
+  let windowReplaced = false;
+  let rowsReplaced = 0;
   const byEventType: Record<string, number> = {};
 
   for await (const { payload, nextToken } of listFinancialEvents(opts.spClient, {
@@ -545,6 +551,33 @@ export async function ingestFinancialEventsWindow(
     // 2. Parse the page into normalised rows.
     const rows = parseFinancialEvents(payload, opts.marketplaceTag);
     rowsParsed += rows.length;
+
+    // 2b. Window-replace the ORDER-LESS rows once per run, on the first page
+    // that actually produced some. Order-less events (service fees such as
+    // FBAStorageFee) carry no order id, so their hash cannot distinguish them
+    // and Amazon re-reports open charges on a fresh posted_date each day. The
+    // conflict key includes posted_date, so a rolling re-pull appended a new
+    // duplicate every run rather than updating. See finances-dedup.ts for the
+    // measured impact. Replacing means this window's fees are exactly what
+    // Amazon reports now.
+    //
+    // Deliberately deferred until after a successful parse so an API error
+    // never deletes rows it cannot replace; if the run dies mid-window the
+    // next daily run re-fetches the same 3-day window and heals it.
+    if (!windowReplaced) {
+      const { orderLess } = partitionByOrderPresence(rows);
+      if (shouldReplaceWindow(orderLess.length)) {
+        const del = await opts.pg.query(
+          `DELETE FROM brain.financial_events
+            WHERE marketplace_id = $1
+              AND amazon_order_id IS NULL
+              AND posted_date >= $2 AND posted_date < $3`,
+          [opts.marketplaceTag, opts.postedAfter, opts.postedBefore],
+        );
+        rowsReplaced = del.rowCount ?? 0;
+        windowReplaced = true;
+      }
+    }
 
     // 3. Upsert each row.
     for (const r of rows) {
@@ -594,5 +627,5 @@ export async function ingestFinancialEventsWindow(
     );
   }
 
-  return { pagesFetched, rowsParsed, rowsUpserted, rowsSkippedDuplicate, byEventType };
+  return { pagesFetched, rowsParsed, rowsUpserted, rowsSkippedDuplicate, rowsReplaced, byEventType };
 }

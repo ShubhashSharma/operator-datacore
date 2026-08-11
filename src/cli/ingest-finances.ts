@@ -162,7 +162,8 @@ async function main(): Promise<void> {
       console.log(
         `Done in ${durationMin} min. ${result.pagesFetched} page(s), ` +
         `${result.rowsParsed} row(s) parsed, ${result.rowsUpserted} upserted, ` +
-        `${result.rowsSkippedDuplicate} skipped (already present).`,
+        `${result.rowsSkippedDuplicate} skipped (already present), ` +
+        `${result.rowsReplaced} order-less row(s) replaced for this window.`,
       );
       console.log('');
       console.log('By event type:');
