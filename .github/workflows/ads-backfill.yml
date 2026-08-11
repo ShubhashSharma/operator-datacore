@@ -1,0 +1,107 @@
+# ============================================================================
+# ads-backfill.yml — manual, date-ranged Amazon Ads backfill.
+#
+# Why this exists: daily-sync pulls D-1 and ads-attribution-ripen refreshes a
+# trailing 7 days. Neither can target an arbitrary historical window, so
+# closing a gap meant running the CLI on a workstation — which is how a
+# multi-hour backfill ends up dying on suspend or a dropped pooler connection
+# and leaving an orphaned meta.sync_run row (see migration 0058).
+#
+# It is also the only route for EU/UK gaps on a machine that has no
+# ADS_API_REFRESH_TOKEN in .env — the token lives in repo Secrets.
+#
+# --skip-existing is always on: (profile, date) pairs already complete for
+# every requested product are dropped from the worklist, so re-running after a
+# partial failure is cheap and safe.
+#
+# Throttling: Amazon 429s createReport per LWA app, not per profile. The
+# concurrency input defaults to 1 because the 2026-08-03 US backfill lost 3 of
+# 13 dates to 429s at higher effective concurrency. Raise it only if a run
+# comes back clean and you need the wall-clock.
+# ============================================================================
+name: Ads backfill (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: 'Ads API region'
+        required: true
+        type: choice
+        options: [EU, NA, FE]
+        default: EU
+      from:
+        description: 'Start date (YYYY-MM-DD, inclusive)'
+        required: true
+        type: string
+      to:
+        description: 'End date (YYYY-MM-DD, inclusive)'
+        required: true
+        type: string
+      products:
+        description: 'Ad products to pull'
+        required: true
+        type: choice
+        options: ['SP,SD,SB', 'SP,SD', 'SP', 'SD', 'SB']
+        default: 'SP,SD,SB'
+      concurrency:
+        description: 'Profiles in parallel per date (each adds up to 3 concurrent reports)'
+        required: true
+        type: choice
+        options: ['1', '2', '3']
+        default: '1'
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    # A wide window at concurrency 1 is slow by design (~9 min per profile-date
+    # of mostly-idle polling). 6h is the GitHub maximum; the CLI's own 30-min
+    # per-report cap keeps a single stuck report from eating it.
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Backfill ads
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ADS_API_CLIENT_ID: ${{ secrets.ADS_API_CLIENT_ID }}
+          ADS_API_CLIENT_SECRET: ${{ secrets.ADS_API_CLIENT_SECRET }}
+          # EU (primary region) credentials — unprefixed, matching daily-sync.
+          ADS_API_REFRESH_TOKEN: ${{ secrets.ADS_API_REFRESH_TOKEN }}
+          ADS_PROFILE_ID: ${{ secrets.ADS_PROFILE_ID }}
+          ADS_PROFILE_IDS: ${{ secrets.ADS_PROFILE_IDS }}
+          ADS_API_REGION: ${{ secrets.ADS_API_REGION }}
+          ADS_API_ENDPOINT: ${{ secrets.ADS_API_ENDPOINT }}
+          # NA credentials — prefixed. Both sets are passed; the CLI reads only
+          # the ones for the --region it was given.
+          ADS_API_NA_REFRESH_TOKEN: ${{ secrets.ADS_API_NA_REFRESH_TOKEN }}
+          ADS_API_NA_PROFILE_ID: ${{ secrets.ADS_API_NA_PROFILE_ID }}
+          ADS_API_NA_PROFILE_IDS: ${{ secrets.ADS_API_NA_PROFILE_IDS }}
+        run: |
+          npm run ads-ingest -- \
+            --region "${{ inputs.region }}" \
+            --from "${{ inputs.from }}" \
+            --to "${{ inputs.to }}" \
+            --products "${{ inputs.products }}" \
+            --concurrency "${{ inputs.concurrency }}" \
+            --skip-existing
+
+      - name: Report remaining gaps in the requested window
+        if: always()
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        # Runs even when the backfill step exits 1 on partial failure (429s),
+        # so the log always ends with what is still missing rather than with a
+        # stack trace. Advisory only — never fails the job.
+        run: npm run verify-sync-freshness -- --dry-run || true
