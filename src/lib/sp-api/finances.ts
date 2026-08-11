@@ -170,7 +170,7 @@ export interface FinancialEventRow {
   feeDescription: string | null;
   /**
    * True when Amazon's payload carried no date and we substituted one. See
-   * estimatedPostedDate() for why that substitution is month-bucketed.
+   * estimatedPostedDate(windowEnd) for why that substitution is month-bucketed.
    */
   postedDateEstimated: boolean;
 }
@@ -272,9 +272,10 @@ function parseShipmentEvent(
   ev: ShipmentEvent,
   eventType: 'ShipmentEvent' | 'RefundEvent',
   marketplaceId: string,
+  windowEnd: Date,
 ): FinancialEventRow[] {
   const rows: FinancialEventRow[] = [];
-  const postedDate = ev.PostedDate ?? estimatedPostedDate();
+  const postedDate = ev.PostedDate ?? estimatedPostedDate(windowEnd);
   const postedDateEstimated = !ev.PostedDate;
   const orderId = ev.AmazonOrderId ?? null;
   // RefundEvent reuses the ShipmentEvent shape but the items are in
@@ -324,9 +325,10 @@ function parseShipmentEvent(
 function parseServiceFeeEvent(
   ev: ServiceFeeEvent,
   marketplaceId: string,
+  windowEnd: Date,
 ): FinancialEventRow[] {
   const rows: FinancialEventRow[] = [];
-  const postedDate = ev.PostedDate ?? estimatedPostedDate();
+  const postedDate = ev.PostedDate ?? estimatedPostedDate(windowEnd);
   const postedDateEstimated = !ev.PostedDate;
   for (const fee of ev.FeeList ?? []) {
     const amount = fee.FeeAmount?.CurrencyAmount ?? 0;
@@ -346,9 +348,10 @@ function parseServiceFeeEvent(
 function parseAdjustmentEvent(
   ev: AdjustmentEvent,
   marketplaceId: string,
+  windowEnd: Date,
 ): FinancialEventRow[] {
   const rows: FinancialEventRow[] = [];
-  const postedDate = ev.PostedDate ?? estimatedPostedDate();
+  const postedDate = ev.PostedDate ?? estimatedPostedDate(windowEnd);
   const postedDateEstimated = !ev.PostedDate;
   const subtype = ev.AdjustmentType ?? null;
 
@@ -381,8 +384,9 @@ function parseAdjustmentEvent(
 function parseProductAdsPaymentEvent(
   ev: ProductAdsPaymentEvent,
   marketplaceId: string,
+  windowEnd: Date,
 ): FinancialEventRow[] {
-  const postedDate = ev.PostedDate ?? ev.postedDate ?? estimatedPostedDate();
+  const postedDate = ev.PostedDate ?? ev.postedDate ?? estimatedPostedDate(windowEnd);
   const postedDateEstimated = !(ev.PostedDate ?? ev.postedDate);
   const txVal = ev.TransactionValue ?? ev.transactionValue;
   const amount = txVal?.CurrencyAmount ?? 0;
@@ -405,23 +409,25 @@ function parseProductAdsPaymentEvent(
 export function parseFinancialEvents(
   payload: FinancialEventsPayload,
   marketplaceId: string,
+  /** End of the request window; dates events Amazon sends with no date. */
+  windowEnd: Date,
 ): FinancialEventRow[] {
   const rows: FinancialEventRow[] = [];
   const fe = payload.FinancialEvents ?? {};
   for (const ev of fe.ShipmentEventList ?? []) {
-    rows.push(...parseShipmentEvent(ev, 'ShipmentEvent', marketplaceId));
+    rows.push(...parseShipmentEvent(ev, 'ShipmentEvent', marketplaceId, windowEnd));
   }
   for (const ev of fe.RefundEventList ?? []) {
-    rows.push(...parseShipmentEvent(ev, 'RefundEvent', marketplaceId));
+    rows.push(...parseShipmentEvent(ev, 'RefundEvent', marketplaceId, windowEnd));
   }
   for (const ev of fe.ServiceFeeEventList ?? []) {
-    rows.push(...parseServiceFeeEvent(ev, marketplaceId));
+    rows.push(...parseServiceFeeEvent(ev, marketplaceId, windowEnd));
   }
   for (const ev of fe.AdjustmentEventList ?? []) {
-    rows.push(...parseAdjustmentEvent(ev, marketplaceId));
+    rows.push(...parseAdjustmentEvent(ev, marketplaceId, windowEnd));
   }
   for (const ev of fe.ProductAdsPaymentEventList ?? []) {
-    rows.push(...parseProductAdsPaymentEvent(ev, marketplaceId));
+    rows.push(...parseProductAdsPaymentEvent(ev, marketplaceId, windowEnd));
   }
   return rows;
 }
@@ -433,31 +439,36 @@ export function parseFinancialEvents(
 /**
  * Substitute date for events Amazon sends with no date at all.
  *
- * ServiceFeeEvent (storage fees, service fees) has no PostedDate field —
- * verified against the raw payloads: 0 of the ServiceFeeEvents carry one,
- * while 244 of 244 ShipmentEvents do. This used to fall back to
- * `new Date().toISOString()`, i.e. the moment of ingest.
+ * ServiceFeeEvent (storage fees, service fees) carries no PostedDate --
+ * verified against raw payloads: 0 of the sampled ServiceFeeEvents have one,
+ * against 244 of 244 ShipmentEvents. Something has to go in posted_date, which
+ * is NOT NULL and part of the conflict key.
  *
- * That broke idempotency, because posted_date is part of the uniqueness key
- * (marketplace_id, event_type, posted_date, event_hash). The daily pull uses
- * an overlapping 3-day window, so Amazon returns the same undated fee on
- * consecutive days; each return got a fresh `now()` and therefore a fresh
- * key, and inserted a NEW row. Measured 2026-08-10: one UK storage charge of
- * GBP 2,769.75 stored six times across four "posted" dates under a single
- * event_hash, and 3,056 of 6,002 ServiceFeeEvent rows (50.9%) carried a
- * fabricated date. UK storage read as GBP 26,080 for June against GBP
- * 2,890.76 on Amazon's own monthly storage report.
+ * This returns the END of the request window, and that choice is load-bearing.
+ * Order-less rows are made idempotent by the window-replace in
+ * ingestFinancialEventsWindow: it deletes the estimated order-less rows inside
+ * [postedAfter, postedBefore] and re-inserts whatever Amazon reports now. For
+ * that to work the fabricated date MUST fall inside the window it will later
+ * be replaced from -- delete scope has to equal refetch scope.
  *
- * Bucketing to the start of the UTC month makes the substitute deterministic
- * for any re-pull within that month, so the SAME fee re-returned tomorrow
- * produces the SAME key and the existing ON CONFLICT DO NOTHING absorbs it.
- * Month granularity suits the events that need it: storage and service fees
- * are charged monthly. A genuinely distinct fee with identical type, amount,
- * SKU and description in the SAME month collapses into one row — accepted
- * deliberately, as that is far rarer than the daily re-return it prevents.
+ * Two rejected alternatives, both of which we shipped or nearly shipped:
+ *
+ *   NOW() (original)      -- differs on every run, so each re-pull of the same
+ *                            fee inserted a new row. 3,056 of 6,002
+ *                            ServiceFeeEvent rows were duplicates this way.
+ *   Month start (0066)    -- deterministic, so identical re-reports stop
+ *                            duplicating, but it dates rows OUTSIDE the 3-day
+ *                            window, so the replace matches nothing and an
+ *                            ACCRUING charge (Amazon re-reporting an open fee
+ *                            at a new amount) still appends a fresh row under
+ *                            a new hash. It fixed a third of the problem and
+ *                            silently disabled the fix for the rest.
+ *
+ * Window end works across days because consecutive windows overlap: today's
+ * window end falls inside tomorrow's window, so tomorrow's run replaces it.
  */
-function estimatedPostedDate(now: Date = new Date()): string {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+function estimatedPostedDate(windowEnd: Date): string {
+  return windowEnd.toISOString();
 }
 
 function hashRow(r: FinancialEventRow): string {
@@ -549,7 +560,7 @@ export async function ingestFinancialEventsWindow(
     const rawId = rawInsert.rows[0]!.raw_id;
 
     // 2. Parse the page into normalised rows.
-    const rows = parseFinancialEvents(payload, opts.marketplaceTag);
+    const rows = parseFinancialEvents(payload, opts.marketplaceTag, opts.postedBefore);
     rowsParsed += rows.length;
 
     // 2b. Window-replace the ORDER-LESS rows once per run, on the first page
@@ -568,10 +579,17 @@ export async function ingestFinancialEventsWindow(
       const { orderLess } = partitionByOrderPresence(rows);
       if (shouldReplaceWindow(orderLess.length)) {
         const del = await opts.pg.query(
+          // Scoped deliberately tighter than "all order-less rows in the
+          // window": only rows whose date WE fabricated. An order-less event
+          // that carried a real PostedDate (some AdjustmentEvents do) is a
+          // fact about a specific day and must not be deleted by a window
+          // sweep. Upper bound is inclusive because estimatedPostedDate()
+          // stamps exactly postedBefore, so a same-day re-run must match it.
           `DELETE FROM brain.financial_events
             WHERE marketplace_id = $1
               AND amazon_order_id IS NULL
-              AND posted_date >= $2 AND posted_date < $3`,
+              AND posted_date_estimated
+              AND posted_date >= $2 AND posted_date <= $3`,
           [opts.marketplaceTag, opts.postedAfter, opts.postedBefore],
         );
         rowsReplaced = del.rowCount ?? 0;
