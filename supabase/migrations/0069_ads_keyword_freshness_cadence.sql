@@ -1,28 +1,35 @@
 -- ============================================================================
--- 0067 — freshness cadence for the SP keyword-level ads objects
+-- 0069 — freshness cadence for the SP keyword-level ads objects
 --
 -- brain.ads_sp_targeting_daily and brain.ads_sp_searchterm_daily stop dead at
 -- 2026-06-17. They were never stale in the ordinary sense: NOTHING in this
--- repo wrote them. No CLI, no workflow, no npm script — the only mention was a
--- comment in import-ads-entity-names.ts. Whatever populated them between
--- 2026-04-19 and 2026-06-17 was outside the repo and stopped. They could not
+-- repo wrote them. No CLI, no workflow, no npm script -- the only mention was
+-- a comment in import-ads-entity-names.ts. Whatever populated them between
+-- 2026-04-19 and 2026-06-17 lived outside the repo and stopped. They could not
 -- self-heal, and no alert could fire because the objects had no cadence and
--- no meta.sync_run rows.
+-- produced no meta.sync_run rows.
 --
 -- The accompanying change gives them an owner (ads-keywords.yml, driving
--- `ads-ingest --products SPT,SPST`), which is the precondition for an SLA:
--- per 0062's rule, an object with a scheduled runner MUST have a cadence and
--- an object without one MUST NOT, or the alert becomes noise people learn to
--- ignore. Now that they are scheduled daily at D-1, they get the same 30h
--- budget as the other ads objects.
+-- `ads-ingest --products SPT,SPST`), which is the precondition for an SLA: an
+-- object with a scheduled runner MUST have a cadence and an object without one
+-- MUST NOT, or the alert becomes noise people learn to ignore. Now that they
+-- are scheduled daily at D-1, they get the same 30h budget as the other ads
+-- objects.
 --
--- REBASE NOTE — read before editing this view again:
--- meta.sync_freshness has now been replaced by 0037 -> 0055 -> 0061 -> 0062 ->
--- 0067. The CASE below is 0062's, plus two branches. Copy the CASE from the
--- migration that MOST RECENTLY replaced this view, never from the one you
--- remember: re-issuing an older body silently reverts every cadence added
--- since, with no error and no failing test — only a feed that quietly stops
--- alerting. This PR must therefore merge AFTER the PR carrying 0062.
+-- NUMBERING — this was authored as 0067 and renumbered to 0069.
+-- meta.sync_freshness holds its cadences inline in a CASE, so the LAST
+-- migration to replace the view by FILENAME order decides every cadence, not
+-- just its own. At 0067 this file sorted BEFORE 0068 and would have silently
+-- reverted the union 0068 had just restored -- re-breaking bigcommerce_orders
+-- and the four ads cadences the moment it applied. That is the third time this
+-- shape of bug has surfaced in a week (0061 caught in review, bigcommerce_orders
+-- caught only in prod). The CASE below is therefore 0068's, verbatim, plus two
+-- branches.
+--
+-- The durable fix is to stop putting cadences in the view at all -- see 0068's
+-- header for the meta.sync_cadence table proposal. Until that lands, every
+-- author touching this view must copy the CASE from the migration that most
+-- recently replaced it and check nothing sorts between them.
 -- ============================================================================
 
 BEGIN;
@@ -53,9 +60,8 @@ SELECT
   last_run_status,
   failures_last_24h,
   successes_last_7d,
-  -- Per-object expected cadence in hours. Read directly by the
-  -- verify-sync-freshness CLI, which holds no cadence map of its own.
   CASE object
+    -- from 0037 / 0055 / 0061, unchanged
     WHEN 'orders_report'                       THEN 25      -- daily + small safety
     WHEN 'sales_traffic_report'                THEN 25
     WHEN 'financial_events'                    THEN 25
@@ -67,19 +73,21 @@ SELECT
     WHEN 'restock_engine'                      THEN 8 * 24  -- weekly
     WHEN 'master_import'                       THEN NULL    -- operator-driven, ignore
     WHEN 'purchase_orders'                     THEN NULL    -- operator-driven, ignore
-    WHEN 'search_query_performance_report'     THEN 8 * 24  -- weekly (sqp-sync.yml: WEEK Wed, MONTH 8th)
+    WHEN 'search_query_performance_report'     THEN 8 * 24  -- weekly (sqp-sync.yml)
     WHEN 'fba_inbound_shipments'               THEN 3 * 24  -- 3-day budget (0061)
-    -- Added by 0062 --------------------------------------------------------
+    -- from 0062_reconcile_cashflow_and_drifted_views
+    WHEN 'bigcommerce_orders'                  THEN 25      -- daily
+    -- from 0062_ads_freshness_cadence
     WHEN 'ads_sp_report'                       THEN 30      -- daily-sync.yml, D-1
     WHEN 'ads_sd_report'                       THEN 30      -- daily-sync.yml, D-1
     WHEN 'ads_sb_report'                       THEN 30      -- daily-sync.yml, D-1
     WHEN 'fba_inventory_age'                   THEN 48      -- daily inside daily-sync
-    -- Added by 0067 -------------------------------------------------------
+    WHEN 'demand_forecast'                     THEN NULL    -- operator-driven, ignore
+    WHEN 'fba_fees'                            THEN NULL    -- unscheduled, no runner
+    WHEN 'awd_inventory_snapshot'              THEN NULL    -- unscheduled, no runner
+    -- Added by 0069, once ads-keywords.yml began writing these two tables
     WHEN 'ads_sp_targeting_report'             THEN 30      -- ads-keywords.yml, D-1
     WHEN 'ads_sp_searchterm_report'            THEN 30      -- ads-keywords.yml, D-1
-    WHEN 'demand_forecast'                     THEN NULL    -- operator-driven, ignore
-    WHEN 'fba_fees'                            THEN NULL    -- unscheduled; see header
-    WHEN 'awd_inventory_snapshot'              THEN NULL    -- unscheduled; see header
     ELSE NULL                                               -- unknown = not alerted
   END AS expected_max_hours_since_success,
   ROUND(
@@ -90,10 +98,10 @@ FROM per_object
 ORDER BY object, source;
 
 COMMENT ON VIEW meta.sync_freshness IS
-  'Dead-man''s-switch view: one row per (object, source) showing latest activity + a per-object cadence expectation. The verify-sync-freshness CLI fails CI when an object''s hours_since_last_success exceeds expected_max_hours_since_success. Cadences are intentionally inline in the CASE so a new ingest object explicitly opts in to alerting — silent is better than false-positive, but an object that IS scheduled must opt in (0062 added the three ads objects + fba_inventory_age; 0067 added the two SP keyword objects once ads-keywords.yml began writing them). Objects with no scheduled runner stay NULL on purpose. When adding a cadence, copy the CASE from the migration that most recently replaced this view (0037 -> 0055 -> 0061 -> 0062 -> 0067), never from an older one.';
+  'Dead-man''s-switch view: one row per (object, source) with a per-object cadence expectation. verify-sync-freshness fails when hours_since_last_success exceeds expected_max_hours_since_success. WARNING: the cadences live inline in the CASE, so ANY migration that replaces this view must carry EVERY branch — two migrations numbered 0062 each replaced it with a partial list and silently clobbered one another (prod lost bigcommerce_orders; a clean build lost the ads cadences). 0068 restored the union; 0069 added the two SP keyword objects. Before editing, copy the CASE from the migration that most recently replaced this view, and prefer moving the cadences into a meta.sync_cadence table so this stops being possible.';
 
 INSERT INTO meta.migration_history (filename)
-VALUES ('0067_ads_keyword_freshness_cadence.sql')
+VALUES ('0069_ads_keyword_freshness_cadence.sql')
 ON CONFLICT (filename) DO NOTHING;
 
 COMMIT;
