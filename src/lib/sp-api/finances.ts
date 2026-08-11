@@ -167,6 +167,11 @@ export interface FinancialEventRow {
   originalAmount: number;   // raw value as Amazon sent it (may be negative)
   currencyCode: string;
   feeDescription: string | null;
+  /**
+   * True when Amazon's payload carried no date and we substituted one. See
+   * estimatedPostedDate() for why that substitution is month-bucketed.
+   */
+  postedDateEstimated: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -257,6 +262,8 @@ function emit(
     originalAmount: amountRaw,
     currencyCode: currency,
     feeDescription,
+    // Parsers that substituted a date flip this after emit() returns.
+    postedDateEstimated: false,
   };
 }
 
@@ -266,7 +273,8 @@ function parseShipmentEvent(
   marketplaceId: string,
 ): FinancialEventRow[] {
   const rows: FinancialEventRow[] = [];
-  const postedDate = ev.PostedDate ?? new Date().toISOString();
+  const postedDate = ev.PostedDate ?? estimatedPostedDate();
+  const postedDateEstimated = !ev.PostedDate;
   const orderId = ev.AmazonOrderId ?? null;
   // RefundEvent reuses the ShipmentEvent shape but the items are in
   // ShipmentItemAdjustmentList; principal flips to debit (the sale is reversed).
@@ -308,6 +316,7 @@ function parseShipmentEvent(
       if (row) rows.push(row);
     }
   }
+  if (postedDateEstimated) for (const r of rows) r.postedDateEstimated = true;
   return rows;
 }
 
@@ -316,7 +325,8 @@ function parseServiceFeeEvent(
   marketplaceId: string,
 ): FinancialEventRow[] {
   const rows: FinancialEventRow[] = [];
-  const postedDate = ev.PostedDate ?? new Date().toISOString();
+  const postedDate = ev.PostedDate ?? estimatedPostedDate();
+  const postedDateEstimated = !ev.PostedDate;
   for (const fee of ev.FeeList ?? []) {
     const amount = fee.FeeAmount?.CurrencyAmount ?? 0;
     const ccy = fee.FeeAmount?.CurrencyCode ?? 'USD';
@@ -328,6 +338,7 @@ function parseServiceFeeEvent(
     );
     if (row) rows.push(row);
   }
+  if (postedDateEstimated) for (const r of rows) r.postedDateEstimated = true;
   return rows;
 }
 
@@ -336,7 +347,8 @@ function parseAdjustmentEvent(
   marketplaceId: string,
 ): FinancialEventRow[] {
   const rows: FinancialEventRow[] = [];
-  const postedDate = ev.PostedDate ?? new Date().toISOString();
+  const postedDate = ev.PostedDate ?? estimatedPostedDate();
+  const postedDateEstimated = !ev.PostedDate;
   const subtype = ev.AdjustmentType ?? null;
 
   // Per-item lines if present.
@@ -361,6 +373,7 @@ function parseAdjustmentEvent(
     if (row) rows.push(row);
   }
 
+  if (postedDateEstimated) for (const r of rows) r.postedDateEstimated = true;
   return rows;
 }
 
@@ -368,7 +381,8 @@ function parseProductAdsPaymentEvent(
   ev: ProductAdsPaymentEvent,
   marketplaceId: string,
 ): FinancialEventRow[] {
-  const postedDate = ev.PostedDate ?? ev.postedDate ?? new Date().toISOString();
+  const postedDate = ev.PostedDate ?? ev.postedDate ?? estimatedPostedDate();
+  const postedDateEstimated = !(ev.PostedDate ?? ev.postedDate);
   const txVal = ev.TransactionValue ?? ev.transactionValue;
   const amount = txVal?.CurrencyAmount ?? 0;
   const ccy = txVal?.CurrencyCode ?? 'USD';
@@ -378,6 +392,7 @@ function parseProductAdsPaymentEvent(
     marketplaceId, 'ProductAdsPaymentEvent', postedDate, null, null, null,
     subtype, amount, ccy, invoiceId,
   );
+  if (row) row.postedDateEstimated = postedDateEstimated;
   return row ? [row] : [];
 }
 
@@ -413,6 +428,36 @@ export function parseFinancialEvents(
 // ---------------------------------------------------------------------------
 // Hash + upsert.
 // ---------------------------------------------------------------------------
+
+/**
+ * Substitute date for events Amazon sends with no date at all.
+ *
+ * ServiceFeeEvent (storage fees, service fees) has no PostedDate field —
+ * verified against the raw payloads: 0 of the ServiceFeeEvents carry one,
+ * while 244 of 244 ShipmentEvents do. This used to fall back to
+ * `new Date().toISOString()`, i.e. the moment of ingest.
+ *
+ * That broke idempotency, because posted_date is part of the uniqueness key
+ * (marketplace_id, event_type, posted_date, event_hash). The daily pull uses
+ * an overlapping 3-day window, so Amazon returns the same undated fee on
+ * consecutive days; each return got a fresh `now()` and therefore a fresh
+ * key, and inserted a NEW row. Measured 2026-08-10: one UK storage charge of
+ * GBP 2,769.75 stored six times across four "posted" dates under a single
+ * event_hash, and 3,056 of 6,002 ServiceFeeEvent rows (50.9%) carried a
+ * fabricated date. UK storage read as GBP 26,080 for June against GBP
+ * 2,890.76 on Amazon's own monthly storage report.
+ *
+ * Bucketing to the start of the UTC month makes the substitute deterministic
+ * for any re-pull within that month, so the SAME fee re-returned tomorrow
+ * produces the SAME key and the existing ON CONFLICT DO NOTHING absorbs it.
+ * Month granularity suits the events that need it: storage and service fees
+ * are charged monthly. A genuinely distinct fee with identical type, amount,
+ * SKU and description in the SAME month collapses into one row — accepted
+ * deliberately, as that is far rarer than the daily re-return it prevents.
+ */
+function estimatedPostedDate(now: Date = new Date()): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+}
 
 function hashRow(r: FinancialEventRow): string {
   const sig = [
@@ -511,8 +556,8 @@ export async function ingestFinancialEventsWindow(
            marketplace_id, event_type, event_subtype, posted_date,
            amazon_order_id, seller_order_id, sku, asin,
            amount, direction, original_amount, currency_code,
-           fee_description, event_hash, raw_id
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+           fee_description, event_hash, raw_id, posted_date_estimated
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          ON CONFLICT (marketplace_id, event_type, posted_date, event_hash)
          DO NOTHING
          RETURNING event_id`,
@@ -532,6 +577,7 @@ export async function ingestFinancialEventsWindow(
           r.feeDescription,
           eventHash,
           rawId,
+          r.postedDateEstimated,
         ],
       );
       if (insertResult.rows.length > 0) {
