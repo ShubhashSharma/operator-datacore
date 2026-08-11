@@ -72,7 +72,12 @@ const Schema = z.object({
   SP_API_LWA_CLIENT_SECRET: z.string().min(1).optional(),
   SP_API_REFRESH_TOKEN: z.string().min(1).optional(),
   SP_API_REGION: z.enum(['na', 'eu', 'fe']).default('na'),
-  SP_API_MARKETPLACE_IDS: z.string().default('ATVPDKIKX0DER'),
+  // No default. A US default here silently beat the per-region default in
+  // getSpApiRegionConfig below: any caller that did not pass this var got
+  // ATVPDKIKX0DER even when its region was EU, which is how every EU
+  // financial event ingested by CI ended up stamped as US (see migration
+  // 0059). Unset must mean "unset" so the region-appropriate default applies.
+  SP_API_MARKETPLACE_IDS: emptyToUndef(z.string().optional()),
   // Additional regions (optional).
   SP_API_NA_REFRESH_TOKEN: emptyToUndef(z.string().min(1).optional()),
   SP_API_NA_MARKETPLACE_IDS: emptyToUndef(z.string().optional()),
@@ -203,6 +208,18 @@ export function loadEnvForAmazonShared(): Env & {
 
 export type SpApiRegion = 'na' | 'eu' | 'fe';
 
+/**
+ * Default marketplace for a region, used when nothing is configured. Single
+ * source of truth so a caller can never end up defaulting to a marketplace
+ * from a DIFFERENT region — the failure that stamped every EU financial event
+ * as US (migration 0059).
+ */
+export function defaultMarketplaceForRegion(region: SpApiRegion): string {
+  return region === 'na' ? 'ATVPDKIKX0DER'    // US
+    : region === 'eu' ? 'A1F83G8C2ARO7P'      // UK
+    : 'A1VC38T7YXB528';                       // JP
+}
+
 export interface SpApiRegionConfig {
   region: SpApiRegion;
   refreshToken: string;
@@ -233,16 +250,17 @@ export function getSpApiRegionConfig(region: SpApiRegion, env: Env = loadEnv()):
 
   // Per-region default marketplace (most common single-marketplace seller
   // case) if nothing is configured. Operator can override via env.
-  const defaultMarket =
-    region === 'na' ? 'ATVPDKIKX0DER'   // US
-    : region === 'eu' ? 'A1F83G8C2ARO7P' // UK
-    : 'A1VC38T7YXB528';                  // JP
+  const defaultMarket = defaultMarketplaceForRegion(region);
 
   const isPrimary = env.SP_API_REGION === region;
   const refreshToken = prefixedToken ?? (isPrimary ? env.SP_API_REFRESH_TOKEN : undefined);
+  // Precedence: region-prefixed var -> legacy var (primary region only, and
+  // only when actually SET) -> region-appropriate default. The explicit
+  // set-check matters: SP_API_MARKETPLACE_IDS used to carry a US default, so
+  // this branch overwrote defaultMarket with ATVPDKIKX0DER for every region.
   let marketsCsv: string = defaultMarket;
   if (prefixedMarkets) marketsCsv = prefixedMarkets;
-  else if (isPrimary) marketsCsv = env.SP_API_MARKETPLACE_IDS;
+  else if (isPrimary && env.SP_API_MARKETPLACE_IDS) marketsCsv = env.SP_API_MARKETPLACE_IDS;
 
   if (!refreshToken) {
     throw new Error(
@@ -274,7 +292,11 @@ export function getConfiguredSpApiRegions(env: Env = loadEnv()): SpApiRegion[] {
 }
 
 export function getMarketplaceIds(env: Env = loadEnv()): string[] {
-  return env.SP_API_MARKETPLACE_IDS.split(',').map((s) => s.trim()).filter(Boolean);
+  // SP_API_MARKETPLACE_IDS no longer carries a hard-coded US default (see its
+  // schema entry and migration 0059), so fall back to the default for the
+  // configured primary region rather than silently assuming a US marketplace.
+  const csv = env.SP_API_MARKETPLACE_IDS ?? defaultMarketplaceForRegion(env.SP_API_REGION);
+  return csv.split(',').map((s: string) => s.trim()).filter(Boolean);
 }
 
 export function loadEnvForAds(): Env & {
