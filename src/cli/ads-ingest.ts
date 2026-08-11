@@ -17,7 +17,21 @@
 //                                                 # historical backfill, idempotent re-runs
 //   npm run ads-ingest -- --products SP           # SP only
 //   npm run ads-ingest -- --products SP,SD,SB     # opt SB into a run
+//   npm run ads-ingest -- --products SPT,SPST     # keyword-level reports
 //   npm run ads-ingest -- --concurrency 3         # 3 profiles in parallel per date (default 1)
+//
+// PRODUCTS
+//   SP    spAdvertisedProduct -> brain.ads_sp_daily        (per advertised ASIN)
+//   SD    sdAdvertisedProduct -> brain.ads_sd_daily
+//   SB    sbAdvertisedProduct -> brain.ads_sb_daily
+//   SPT   spTargeting         -> brain.ads_sp_targeting_daily   (per keyword/target)
+//   SPST  spSearchTerm        -> brain.ads_sp_searchterm_daily  (per customer query)
+//
+// SPT/SPST are what /ppc-audit needs to move a bid or add a negative: SP
+// groups by advertised ASIN and cannot answer "which keyword". Both tables
+// stopped at 2026-06-17 because nothing in this repo ever wrote them; they are
+// driven by ads-keywords.yml, deliberately in its own workflow rather than
+// added to daily-sync (see that file for the concurrency reasoning).
 //
 // Sponsored Brands (SB) is OPT-IN via --products SP,SD,SB. The default
 // stays SP+SD so the existing daily-sync schedule keeps the same
@@ -61,8 +75,10 @@ import { completedFromProductSets } from '../lib/ads-api/completed-pairs.js';
 import { ingestSpDaily } from '../lib/ads-api/sp-ingest.js';
 import { ingestSdDaily } from '../lib/ads-api/sd-ingest.js';
 import { ingestSbDaily } from '../lib/ads-api/sb-ingest.js';
+import { ingestSpTargetingDaily } from '../lib/ads-api/targeting-ingest.js';
+import { ingestSpSearchTermDaily } from '../lib/ads-api/searchterm-ingest.js';
 
-type AdProductKey = 'SP' | 'SD' | 'SB';
+type AdProductKey = 'SP' | 'SD' | 'SB' | 'SPT' | 'SPST';
 
 interface ProfileDateSuccess {
   ok: true;
@@ -84,6 +100,8 @@ const SYNC_OBJECT_BY_PRODUCT: Record<AdProductKey, string> = {
   SP: 'ads_sp_report',
   SD: 'ads_sd_report',
   SB: 'ads_sb_report',
+  SPT: 'ads_sp_targeting_report',
+  SPST: 'ads_sp_searchterm_report',
 };
 
 async function main(): Promise<void> {
@@ -213,7 +231,7 @@ async function main(): Promise<void> {
     console.log('');
 
     const startedAt = Date.now();
-    const totals: Record<AdProductKey, number> = { SP: 0, SD: 0, SB: 0 };
+      const totals: Record<AdProductKey, number> = { SP: 0, SD: 0, SB: 0, SPT: 0, SPST: 0 };
     const failures: ProfileDateFailure[] = [];
     let successCount = 0;
     let skippedCount = 0;
@@ -417,7 +435,9 @@ async function ingestProfileDate(opts: IngestProfileDateOpts): Promise<ProfileDa
       },
     });
 
-    const byProduct: ProfileDateSuccess['byProduct'] = { SP: undefined, SD: undefined, SB: undefined };
+      const byProduct: ProfileDateSuccess['byProduct'] = {
+      SP: undefined, SD: undefined, SB: undefined, SPT: undefined, SPST: undefined,
+    };
     const jobs: Array<Promise<void>> = [];
     if (products.includes('SP')) {
       jobs.push(
@@ -446,6 +466,39 @@ async function ingestProfileDate(opts: IngestProfileDateOpts): Promise<ProfileDa
           poll: pollLogger('SD'),
         }).then((r) => {
           byProduct.SD = { rows: r.rowsUpserted, reportId: r.reportId };
+        }),
+      );
+    }
+    if (products.includes('SPT')) {
+      jobs.push(
+        ingestSpTargetingDaily({
+          adsClient: scopedClient,
+          pg,
+          profileId,
+          startDate: date,
+          endDate: date,
+          currencyCode: profile.currencyCode,
+          poll: pollLogger('SPT'),
+        }).then((r) => {
+          byProduct.SPT = { rows: r.rowsUpserted, reportId: r.reportId };
+        }),
+      );
+    }
+    if (products.includes('SPST')) {
+      jobs.push(
+        ingestSpSearchTermDaily({
+          adsClient: scopedClient,
+          pg,
+          profileId,
+          startDate: date,
+          endDate: date,
+          currencyCode: profile.currencyCode,
+          poll: pollLogger('SPST'),
+        }).then((r) => {
+          byProduct.SPST = { rows: r.rowsUpserted, reportId: r.reportId };
+          if (r.rowsSkipped > 0) {
+            console.warn(`    [${profileId} ${date} SPST] ${r.rowsSkipped} row(s) skipped (no keywordId/targeting or no searchTerm)`);
+          }
         }),
       );
     }
@@ -503,6 +556,8 @@ async function loadCompletedPairs(
     const table =
       product === 'SP' ? 'brain.ads_sp_daily' :
       product === 'SD' ? 'brain.ads_sd_daily' :
+      product === 'SPT' ? 'brain.ads_sp_targeting_daily' :
+      product === 'SPST' ? 'brain.ads_sp_searchterm_daily' :
                           'brain.ads_sb_daily';
     const { rows } = await pg.query<{ profile_id: string; metric_date: string }>(
       `SELECT DISTINCT profile_id, to_char(metric_date, 'YYYY-MM-DD') AS metric_date
@@ -629,9 +684,12 @@ function resolveProducts(products: string | undefined): AdProductKey[] {
   const parsed = products
     .split(',')
     .map((s) => s.trim().toUpperCase())
-    .filter((s): s is AdProductKey => s === 'SP' || s === 'SD' || s === 'SB');
+    .filter((s): s is AdProductKey =>
+      s === 'SP' || s === 'SD' || s === 'SB' || s === 'SPT' || s === 'SPST');
   if (parsed.length === 0) {
-    throw new Error(`--products must be a comma-separated list of: SP, SD, SB. Got "${products}".`);
+    throw new Error(
+      `--products must be a comma-separated list of: SP, SD, SB, SPT (targeting), SPST (search term). Got "${products}".`,
+    );
   }
   return parsed;
 }
