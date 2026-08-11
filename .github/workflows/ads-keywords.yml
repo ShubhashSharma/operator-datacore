@@ -1,0 +1,109 @@
+# ============================================================================
+# ads-keywords.yml — daily SP targeting + search-term ingest.
+#
+# Why a separate workflow rather than two more --products in daily-sync:
+#
+#   1. Concurrency. Amazon's createReport limits are PER LWA APP. daily-sync
+#      already runs SP+SD+SB at --concurrency 2, i.e. up to 6 concurrent
+#      reports. Adding SPT+SPST there would make it 10, and this account
+#      demonstrably 429s at 6 — three US dates were lost that way during the
+#      2026-08 gap backfill. Running the keyword reports in their own window
+#      keeps both jobs inside the ceiling.
+#
+#   2. Blast radius. The keyword reports are the biggest ones we pull
+#      (search-term especially — every customer query, per keyword, per day).
+#      A slow or stuck keyword report should not delay the ASIN-level spend
+#      that /sku-audit and the margin views depend on.
+#
+# Schedule: 19:00 UTC, four hours after daily-sync, pulling D-1. Attribution
+# windows keep ripening for 30 days after the click; ads-attribution-ripen.yml
+# handles the re-pull of the trailing week for the ASIN-level tables and does
+# NOT cover these two — a known gap, deliberately not solved here.
+#
+# Backfill: use workflow_dispatch with from/to. Note the Ads API only retains
+# report data for roughly 65-95 days, so anything older than that cannot be
+# recovered from the API at all — it would need an Ads Console export.
+# ============================================================================
+name: Ads keywords (SP targeting + search term)
+
+on:
+  schedule:
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Start date YYYY-MM-DD (blank = yesterday only)'
+        required: false
+        type: string
+      to:
+        description: 'End date YYYY-MM-DD (blank = yesterday only)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  keywords:
+    runs-on: ubuntu-latest
+    # One profile at a time, two reports each. A wide manual backfill is slow
+    # by design; 6h is the GitHub ceiling and the CLI's own 30-min per-report
+    # cap stops a single stuck report consuming it.
+    timeout-minutes: 360
+    concurrency:
+      group: ads-api-reports
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Pull SP targeting + search term (primary region — EU)
+        # A slow or stuck Amazon report must not red the whole workflow; the
+        # freshness gate (0067) is what surfaces genuinely-stale keyword data.
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ADS_API_CLIENT_ID: ${{ secrets.ADS_API_CLIENT_ID }}
+          ADS_API_CLIENT_SECRET: ${{ secrets.ADS_API_CLIENT_SECRET }}
+          ADS_API_REFRESH_TOKEN: ${{ secrets.ADS_API_REFRESH_TOKEN }}
+          ADS_PROFILE_ID: ${{ secrets.ADS_PROFILE_ID }}
+          ADS_PROFILE_IDS: ${{ secrets.ADS_PROFILE_IDS }}
+          ADS_API_REGION: ${{ secrets.ADS_API_REGION }}
+          ADS_API_ENDPOINT: ${{ secrets.ADS_API_ENDPOINT }}
+        run: |
+          if [ -n "${{ inputs.from }}" ] && [ -n "${{ inputs.to }}" ]; then
+            npm run ads-ingest -- --products SPT,SPST --concurrency 1 \
+              --from "${{ inputs.from }}" --to "${{ inputs.to }}" --skip-existing
+          else
+            npm run ads-ingest -- --products SPT,SPST --concurrency 1
+          fi
+
+      - name: Pull SP targeting + search term (NA)
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ADS_API_CLIENT_ID: ${{ secrets.ADS_API_CLIENT_ID }}
+          ADS_API_CLIENT_SECRET: ${{ secrets.ADS_API_CLIENT_SECRET }}
+          ADS_API_NA_REFRESH_TOKEN: ${{ secrets.ADS_API_NA_REFRESH_TOKEN }}
+          ADS_API_NA_PROFILE_ID: ${{ secrets.ADS_API_NA_PROFILE_ID }}
+          ADS_API_NA_PROFILE_IDS: ${{ secrets.ADS_API_NA_PROFILE_IDS }}
+        run: |
+          if [ -n "${{ inputs.from }}" ] && [ -n "${{ inputs.to }}" ]; then
+            npm run ads-ingest -- --region NA --products SPT,SPST --concurrency 1 \
+              --from "${{ inputs.from }}" --to "${{ inputs.to }}" --skip-existing
+          else
+            npm run ads-ingest -- --region NA --products SPT,SPST --concurrency 1
+          fi
