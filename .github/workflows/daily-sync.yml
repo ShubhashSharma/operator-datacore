@@ -224,7 +224,7 @@ jobs:
           SP_API_NA_MARKETPLACE_IDS: ${{ secrets.SP_API_NA_MARKETPLACE_IDS }}
         run: npm run inventory-snapshot -- --region na
 
-      - name: Pull Ads SP + SD + SB daily (primary region — EU)
+      - name: Pull Ads SP + SD daily (primary region — EU)
         # Amazon's Ads report queue can leave a report PENDING past the poll
         # ceiling (esp. the larger US profile) — transient slowness the CLI
         # already retries next run. Don't let it red-X the whole daily-sync; the
@@ -267,19 +267,9 @@ jobs:
           # post-click. Daily-sync captures each day at D-1; weekly
           # attribution-ripen.yml (Sundays 18:00 UTC) refreshes the last
           # 7 days for both regions.
-          #
-          # --products SP,SD,SB: SB is opt-in in the CLI (default SP+SD), so
-          # until now nothing scheduled ever wrote brain.ads_sb_daily — it was
-          # only ever populated by ad-hoc runs. That is why SB carried 6 missing
-          # days per profile in July 2026 while SP/SD were near-complete, and
-          # why ads_sb_report has no row in meta.sync_freshness at all.
-          # Concurrency note: SB makes it 3 reports per profile, so
-          # --concurrency 2 = 6 concurrent reports. Amazon 429'd three US dates
-          # during the 2026-08 gap backfill at that footprint; if daily runs
-          # start dropping days, lower to --concurrency 1 rather than drop SB.
-          npm run ads-ingest -- --concurrency 2 --products SP,SD,SB
+          npm run ads-ingest -- --concurrency 2
 
-      - name: Pull Ads SP + SD + SB daily (NA)
+      - name: Pull Ads SP + SD daily (NA)
         # See the EU step: a slow/stuck Amazon Ads report must not fail the sync.
         continue-on-error: true
         env:
@@ -298,8 +288,7 @@ jobs:
         run: |
           # Same Ads pipeline, NA region, same --concurrency 2 pattern.
           # 3 NA profiles fit in ceil(3/2)=2 batches × ~15 min = ~30 min.
-          # See the EU step for why SB is now explicit rather than opt-in.
-          npm run ads-ingest -- --region NA --concurrency 2 --products SP,SD,SB
+          npm run ads-ingest -- --region NA --concurrency 2
 
   # ============================================================================
   # phase7-ingests — runs in PARALLEL with the jobs above.
@@ -364,6 +353,12 @@ jobs:
           SP_API_LWA_CLIENT_SECRET: ${{ secrets.SP_API_LWA_CLIENT_SECRET }}
           SP_API_REFRESH_TOKEN: ${{ secrets.SP_API_REFRESH_TOKEN }}
           SP_API_REGION: ${{ secrets.SP_API_REGION }}
+          # Required. Without it this step fell through to a US default and
+          # stamped every EU financial event as ATVPDKIKX0DER (migration 0059).
+          # env.ts no longer carries that default, so the region default now
+          # applies if this is unset — but pass it explicitly so the EU
+          # marketplace list is the operator's, not a fallback.
+          SP_API_MARKETPLACE_IDS: ${{ secrets.SP_API_MARKETPLACE_IDS }}
         run: |
           # 3-day window catches late-posting fees / adjustments. Idempotency
           # via event_hash on brain.financial_events.
