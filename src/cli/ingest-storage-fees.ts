@@ -102,8 +102,15 @@ async function main(): Promise<void> {
       );
       const syncRunId = runRows[0]!.sync_run_id;
 
-      // Storage report is per-marketplace; iterate the region's marketplaces.
-      for (const marketplaceId of marketplaceIds) {
+      // The storage report is ACCOUNT-WIDE: one request returns every
+      // marketplace's rows. Proof — the five EU requests on 2026-07-18 returned
+      // byte-identical 787,133-byte payloads (raw_ids 9903/9904/9905/9907/9908).
+      // Iterating marketplaces stored the same rows five times under five
+      // marketplace_ids and burned five times the report quota. Request once per
+      // region; each row is attributed from its own country_code by the parser
+      // (migration 0071). The single id passed below is only a fallback for rows
+      // whose country_code is missing or unmapped.
+      for (const marketplaceId of marketplaceIds.slice(0, 1)) {
         try {
           const res = await ingestStorageFees({
             spClient, pg, connectionId, syncRunId,
