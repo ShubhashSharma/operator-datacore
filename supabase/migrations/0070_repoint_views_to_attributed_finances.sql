@@ -25,9 +25,9 @@
 --   A1F83G8C2ARO7P  UK   139 ASINs   revenue 44,009   cm3 -22,339
 --   ATVPDKIKX0DER   US   107 ASINs   revenue 69,838   cm3  11,931
 --   A1PA6795UKMFR9  DE    29 ASINs   revenue  8,775   cm3   4,304
---   A13V1IB3VIYZZH  IT    16 ASINs   revenue  1,467   cm3     510
---   APJ6JRA9NG5V4   ES     9 ASINs   revenue    634   cm3     183
---   A1RKKUPIHCS9HS  FR     7 ASINs   revenue    328   cm3     153
+--   A13V1IB3VIYZZH  FR    16 ASINs   revenue  1,467   cm3     510
+--   APJ6JRA9NG5V4   IT     9 ASINs   revenue    634   cm3     183
+--   A1RKKUPIHCS9HS  ES     7 ASINs   revenue    328   cm3     153
 --
 -- Two things in that table matter more than the repoint itself.
 --
