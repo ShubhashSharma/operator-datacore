@@ -27,13 +27,14 @@ import {
 } from '../lib/env.js';
 import { getPgClient } from '../lib/supabase.js';
 import { SpApiClient } from '../lib/sp-api/client.js';
-import { ingestStorageFees } from '../lib/sp-api/storage-fees.js';
+import { ingestStorageFees, parseAsOfMonth } from '../lib/sp-api/storage-fees.js';
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       region:           { type: 'string' },
       'marketplace-id': { type: 'string' },
+      month:            { type: 'string' },
       'dry-run':        { type: 'boolean', default: false },
     },
   });
@@ -69,7 +70,13 @@ async function main(): Promise<void> {
   }
 
   const pg = await getPgClient();
-  const asOfMonth = new Date();
+  // --month YYYY-MM re-requests a HISTORICAL charge month. Without it the run
+  // pulls whatever Amazon currently serves, which is why migration 0071 could
+  // not otherwise be undone: it empties the table, and before this flag there
+  // was no supported way to re-ingest a past month. The lib already accepted
+  // asOfMonth (it sets the report's dataEndTime); only the CLI lacked the way
+  // in.
+  const asOfMonth = parseAsOfMonth(values.month);
   let totalUpserted = 0;
   try {
     for (const region of regions) {

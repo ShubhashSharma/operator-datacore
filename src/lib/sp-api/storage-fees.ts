@@ -351,3 +351,21 @@ export async function ingestStorageFees(opts: IngestStorageFeesOpts): Promise<In
   result.monthsSeen = Array.from(months).sort();
   return result;
 }
+
+/**
+ * Parse --month=YYYY-MM into the report's dataEndTime. Amazon bills storage in
+ * arrears, so a charge month's report is served during the FOLLOWING month;
+ * the end of that following month is the safe request point. Defaults to now.
+ *
+ * Lives here rather than in the CLI on purpose: importing a CLI module runs its
+ * main(), so a unit test importing it would execute a real ingest against
+ * whatever SUPABASE_DB_URL points at. Pure helpers belong in the lib.
+ */
+export function parseAsOfMonth(raw: string | undefined): Date {
+  if (!raw) return new Date();
+  const m = /^(\d{4})-(\d{2})$/.exec(raw.trim());
+  if (!m) throw new Error(`--month must be YYYY-MM (e.g. 2026-06). Got "${raw}".`);
+  const year = Number(m[1]), month = Number(m[2]);
+  if (month < 1 || month > 12) throw new Error(`--month has an impossible month: "${raw}".`);
+  return new Date(Date.UTC(year, month + 1, 0, 23, 59, 59));
+}
