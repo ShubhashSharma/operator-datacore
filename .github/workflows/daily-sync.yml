@@ -267,7 +267,13 @@ jobs:
           # post-click. Daily-sync captures each day at D-1; weekly
           # attribution-ripen.yml (Sundays 18:00 UTC) refreshes the last
           # 7 days for both regions.
-          npm run ads-ingest -- --concurrency 2
+          # --products SP,SD,SB: SB is opt-in in the CLI (default SP+SD), so
+          # without it nothing scheduled writes brain.ads_sb_daily. Added in
+          # fec0297, then silently reverted by 7d1c628 which restored this file
+          # wholesale from an older branch -- SB went unscheduled for a day and
+          # the freshness gate caught it at 191h. If you restore this file from
+          # another branch, diff it first.
+          npm run ads-ingest -- --concurrency 2 --products SP,SD,SB
 
       - name: Pull Ads SP + SD daily (NA)
         # See the EU step: a slow/stuck Amazon Ads report must not fail the sync.
@@ -288,7 +294,8 @@ jobs:
         run: |
           # Same Ads pipeline, NA region, same --concurrency 2 pattern.
           # 3 NA profiles fit in ceil(3/2)=2 batches × ~15 min = ~30 min.
-          npm run ads-ingest -- --region NA --concurrency 2
+          # See the EU step: SB must be explicit or brain.ads_sb_daily starves.
+          npm run ads-ingest -- --region NA --concurrency 2 --products SP,SD,SB
 
   # ============================================================================
   # phase7-ingests — runs in PARALLEL with the jobs above.
