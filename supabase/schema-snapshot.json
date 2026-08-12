@@ -866,19 +866,22 @@
         "currency_code character NOT NULL",
         "report_type text NOT NULL",
         "raw_id bigint",
-        "ingested_at timestamp with time zone NOT NULL DEFAULT now()"
+        "ingested_at timestamp with time zone NOT NULL DEFAULT now()",
+        "fulfillment_center text NOT NULL",
+        "country_code text"
       ],
       "primaryKey": [
         "charge_month",
         "marketplace_id",
         "fnsku",
+        "fulfillment_center",
         "fee_type"
       ],
       "indexes": [
         "CREATE INDEX idx_fba_storage_fees_asin ON brain.fba_storage_fees USING btree (asin) WHERE (asin IS NOT NULL)",
         "CREATE INDEX idx_fba_storage_fees_fnsku ON brain.fba_storage_fees USING btree (fnsku)",
         "CREATE INDEX idx_fba_storage_fees_mkt_month ON brain.fba_storage_fees USING btree (marketplace_id, charge_month DESC)",
-        "CREATE UNIQUE INDEX fba_storage_fees_pkey ON brain.fba_storage_fees USING btree (charge_month, marketplace_id, fnsku, fee_type)"
+        "CREATE UNIQUE INDEX fba_storage_fees_pkey ON brain.fba_storage_fees USING btree (charge_month, marketplace_id, fnsku, fulfillment_center, fee_type)"
       ],
       "policies": [],
       "rlsEnabled": false
