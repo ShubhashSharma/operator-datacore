@@ -28,6 +28,7 @@
 // dedupe across runs — the table PK does).
 // ============================================================================
 
+import { countryCodeToMarketplaceId } from '../marketplaces.js';
 import { Client as PgClient } from 'pg';
 import { SpApiClient } from './client.js';
 import { runReport, parseTsv, ReportCancelledError } from './reports.js';
@@ -100,7 +101,12 @@ function parseChargeMonth(v: string | undefined, fallbackMonth: Date): string {
 
 interface StorageFeeRow {
   chargeMonth: string;
+  /** Derived from the row's own country_code — NOT the requesting marketplace. */
   marketplaceId: string;
+  /** Country as the report states it; kept so a bad mapping is auditable. */
+  countryCode: string | null;
+  /** Part of the primary key: the report is one row per (fnsku, centre). */
+  fulfillmentCenter: string;
   fnsku: string;
   asin: string | null;
   canonicalSku: string | null;
@@ -113,7 +119,15 @@ interface StorageFeeRow {
 }
 
 /** Parse a storage-charges TSV into typed fee rows (one per fee_type present). */
-export function parseStorageFeeReport(rawText: string, marketplaceId: string, fallbackMonth: Date): StorageFeeRow[] {
+/**
+ * Parse a storage-charges TSV into typed fee rows (one per fee_type present).
+ *
+ * `fallbackMarketplaceId` is used ONLY when a row carries no usable
+ * country_code. The report is account-wide, so the marketplace comes from the
+ * row itself — attributing it to the requesting marketplace stored the same
+ * rows five times over (migration 0071).
+ */
+export function parseStorageFeeReport(rawText: string, fallbackMarketplaceId: string, fallbackMonth: Date): StorageFeeRow[] {
   const rows = parseTsv(rawText);
   if (rows.length === 0) return [];
   const normMap = new Map<string, string>();
@@ -130,13 +144,19 @@ export function parseStorageFeeReport(rawText: string, marketplaceId: string, fa
     const avgQty = parseNumeric(pick(row, normMap, ['average_quantity_on_hand', 'average_quantity_customer_orders', 'average_quantity']));
     const volume = parseNumeric(pick(row, normMap, ['item_volume', 'total_item_volume', 'estimated_total_item_volume', 'volume']));
     const currency = (pick(row, normMap, ['currency', 'currency_code']) ?? 'GBP').toUpperCase().slice(0, 3);
+    const countryCode = pick(row, normMap, ['country_code', 'country']) ?? null;
+    const marketplaceId = countryCodeToMarketplaceId(countryCode) ?? fallbackMarketplaceId;
+    // Rows with no centre still need a non-null key component; '(unknown)' keeps
+    // them addressable rather than dropping them on the floor.
+    const fulfillmentCenter = pick(row, normMap, ['fulfillment_center', 'fulfilment_center', 'fulfillment_center_id']) ?? '(unknown)';
 
     const monthly = parseNumeric(pick(row, normMap, ['estimated_monthly_storage_fee', 'monthly_storage_fee', 'estimated_storage_fee']));
     const aged = parseNumeric(pick(row, normMap, ['estimated_aged_inventory_surcharge', 'aged_inventory_surcharge', 'aged_surcharge']));
     const ltsf = parseNumeric(pick(row, normMap, ['estimated_long_term_storage_fee', 'long_term_storage_fee', 'estimated_long_term_storage_fee_next_charge']));
 
     const base = {
-      chargeMonth, marketplaceId, fnsku, asin, canonicalSku, productName,
+      chargeMonth, marketplaceId, countryCode, fulfillmentCenter, fnsku, asin,
+      canonicalSku, productName,
       averageQuantityOnHand: avgQty, storageVolume: volume, currencyCode: currency,
     };
     if (monthly !== null && monthly !== 0) out.push({ ...base, feeType: 'monthly_storage', estimatedFee: monthly });
@@ -279,11 +299,16 @@ export async function ingestStorageFees(opts: IngestStorageFeesOpts): Promise<In
     months.add(r.chargeMonth);
     await opts.pg.query(
       `INSERT INTO brain.fba_storage_fees (
-        charge_month, marketplace_id, fnsku, asin, canonical_sku, product_name,
+        charge_month, marketplace_id, country_code, fulfillment_center,
+        fnsku, asin, canonical_sku, product_name,
         fee_type, average_quantity_on_hand, storage_volume, estimated_fee,
         currency_code, report_type, raw_id, ingested_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
-      ON CONFLICT (charge_month, marketplace_id, fnsku, fee_type) DO UPDATE SET
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
+      -- Conflict target includes fulfillment_center: the report is one row per
+      -- (fnsku, centre) and GB alone spans 38 centres, so omitting it made each
+      -- centre overwrite the last and dropped ~85% of the bill (0071).
+      ON CONFLICT (charge_month, marketplace_id, fnsku, fulfillment_center, fee_type) DO UPDATE SET
+        country_code             = EXCLUDED.country_code,
         asin                     = EXCLUDED.asin,
         canonical_sku            = EXCLUDED.canonical_sku,
         product_name             = EXCLUDED.product_name,
@@ -295,7 +320,8 @@ export async function ingestStorageFees(opts: IngestStorageFeesOpts): Promise<In
         raw_id                   = EXCLUDED.raw_id,
         ingested_at              = NOW()`,
       [
-        r.chargeMonth, r.marketplaceId, r.fnsku, r.asin, r.canonicalSku, r.productName,
+        r.chargeMonth, r.marketplaceId, r.countryCode, r.fulfillmentCenter,
+        r.fnsku, r.asin, r.canonicalSku, r.productName,
         r.feeType, r.averageQuantityOnHand, r.storageVolume, r.estimatedFee,
         r.currencyCode, STORAGE_FEE_REPORT_TYPE, rawId,
       ],
@@ -324,4 +350,22 @@ export async function ingestStorageFees(opts: IngestStorageFeesOpts): Promise<In
 
   result.monthsSeen = Array.from(months).sort();
   return result;
+}
+
+/**
+ * Parse --month=YYYY-MM into the report's dataEndTime. Amazon bills storage in
+ * arrears, so a charge month's report is served during the FOLLOWING month;
+ * the end of that following month is the safe request point. Defaults to now.
+ *
+ * Lives here rather than in the CLI on purpose: importing a CLI module runs its
+ * main(), so a unit test importing it would execute a real ingest against
+ * whatever SUPABASE_DB_URL points at. Pure helpers belong in the lib.
+ */
+export function parseAsOfMonth(raw: string | undefined): Date {
+  if (!raw) return new Date();
+  const m = /^(\d{4})-(\d{2})$/.exec(raw.trim());
+  if (!m) throw new Error(`--month must be YYYY-MM (e.g. 2026-06). Got "${raw}".`);
+  const year = Number(m[1]), month = Number(m[2]);
+  if (month < 1 || month > 12) throw new Error(`--month has an impossible month: "${raw}".`);
+  return new Date(Date.UTC(year, month + 1, 0, 23, 59, 59));
 }

@@ -83,3 +83,19 @@ export function salesChannelToMarketplaceId(channel: string | null | undefined):
   if (!channel) return null;
   return SALES_CHANNEL_TO_MARKETPLACE[channel.trim().toLowerCase()] ?? null;
 }
+
+/**
+ * Map a report row's country_code (GB, DE, FR, IT, ES, US...) to a marketplace
+ * id. Case-insensitive; returns null for anything unmapped so the caller can
+ * count and surface it rather than silently defaulting.
+ *
+ * Why this exists: several SP-API reports are ACCOUNT-WIDE — one request
+ * returns every marketplace's rows — but carry the country per row. Stamping
+ * the requesting marketplace instead has now caused three separate defects
+ * (orders 0054/0057, finances 0059/0070, storage fees 0071). If a feed is
+ * account-wide, attribute from the row, never from the request.
+ */
+export function countryCodeToMarketplaceId(country: string | null | undefined): string | null {
+  if (!country) return null;
+  return MARKETPLACE_ALIASES[country.trim().toUpperCase()] ?? null;
+}
