@@ -63,6 +63,36 @@ const SQP_MIN_DELAY_MS = 60_000;
  * Returns 0 for the first task (lastStartMs <= 0) or when the floor has already
  * elapsed during the previous task.
  */
+/**
+ * Days after a period closes before Amazon reliably publishes Brand Analytics
+ * for it. Four is deliberately conservative: the documented lag is "a few days"
+ * and the cost of waiting one run is a delay, while the cost of not waiting was
+ * an 87% coverage loss for July 2026 that only --retry-fatals can undo.
+ */
+export const SQP_PUBLISH_LAG_DAYS = 4;
+
+/**
+ * Has Amazon had a fair chance to publish this period yet?
+ *
+ * A FATAL on a period that is still open, or that closed yesterday, means "not
+ * yet". A FATAL on a period that closed a fortnight ago means "never, there is
+ * no data for this ASIN". Only the second deserves a permanent marker, and
+ * conflating them is what emptied July.
+ *
+ * Exported so it can be tested without a database or a network call.
+ */
+export function isPeriodPublishable(
+  periodType: SqpPeriodType,
+  periodStart: Date,
+  now: Date = new Date(),
+): boolean {
+  const end = periodType === 'MONTH' ? monthPeriod(periodStart).end
+    : periodType === 'QUARTER' ? quarterPeriod(periodStart).end
+    : weekPeriod(periodStart).end;
+  const publishableFrom = new Date(end.getTime() + SQP_PUBLISH_LAG_DAYS * 86_400_000);
+  return now.getTime() >= publishableFrom.getTime();
+}
+
 export function remainingSpacingMs(lastStartMs: number, nowMs: number, floorMs: number): number {
   if (lastStartMs <= 0) return 0;
   return Math.max(0, floorMs - (nowMs - lastStartMs));
@@ -189,16 +219,34 @@ export async function ingestSqpPeriod(opts: IngestSqpPeriodOptions): Promise<{
         // still has no data. fail_count increments on repeat hits — operator
         // can DELETE markers if they want to recheck tuples Amazon may have
         // caught up on, or pass --retry-fatals to bypass the filter entirely.
-        await opts.pg.query(
-          `INSERT INTO meta.report_fatal_marker
-             (object, marketplace_id, asin, period_type, period_start, reason)
-           VALUES ('search_query_performance_report', $1, $2, $3, $4, $5)
-           ON CONFLICT (object, marketplace_id, asin, period_type, period_start) DO UPDATE
-             SET last_seen_at = NOW(),
-                 fail_count = meta.report_fatal_marker.fail_count + 1,
-                 reason = EXCLUDED.reason`,
-          [opts.marketplaceId, opts.asin, opts.periodType, periodStartStr, reason],
-        );
+        //
+        // Only for a period Amazon has actually had the chance to publish.
+        // FATAL on an open or just-closed period means "not yet", not "never",
+        // and a permanent marker turns a timing answer into a permanent one.
+        //
+        // This had already happened three times over, found 2026-08-13:
+        //   MONTH 2026-07-01  75 UK / 78 US markers written 15-16 July, while
+        //                     July was still running. July now holds data for
+        //                     10 UK and 6 ASINs against June's 74 and 72.
+        //   MONTH 2026-08-01  52 UK / 43 US markers written on the 8th, for a
+        //                     month that has not ended yet.
+        //   WEEK  2026-07-26  80 UK / 79 US markers written on the 31st, four
+        //                     days before that week closed.
+        //
+        // Recovering a poisoned period needs --retry-fatals; preventing the
+        // next one is this guard.
+        if (isPeriodPublishable(opts.periodType, opts.periodStart)) {
+          await opts.pg.query(
+            `INSERT INTO meta.report_fatal_marker
+               (object, marketplace_id, asin, period_type, period_start, reason)
+             VALUES ('search_query_performance_report', $1, $2, $3, $4, $5)
+             ON CONFLICT (object, marketplace_id, asin, period_type, period_start) DO UPDATE
+               SET last_seen_at = NOW(),
+                   fail_count = meta.report_fatal_marker.fail_count + 1,
+                   reason = EXCLUDED.reason`,
+            [opts.marketplaceId, opts.asin, opts.periodType, periodStartStr, reason],
+          );
+        }
         return { rowsUpserted: 0, skipped: reason };
       }
       throw err;

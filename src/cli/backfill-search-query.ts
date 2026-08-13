@@ -31,12 +31,25 @@
 //
 // Total call count = periods × marketplaces × ASINs. A 17-month UK backfill
 // across 200 ASINs is ~3,400 calls × 60s ≈ 57 hours wall-clock.
+//
+// Wall-clock budget (--max-minutes, default 300):
+//   The work is paced by Amazon's createReport quota, so a wide window simply
+//   does not fit in a CI job. Before this flag existed the scheduled run just
+//   sat there until GitHub's timeout-minutes killed it, which GitHub reports
+//   as `cancelled` rather than `failure`: no alert fired, and the sync_run row
+//   was left at 'running' so meta.sync_freshness read a dead feed as busy.
+//   The budget makes the CLI stop itself at a unit boundary instead: commit
+//   what landed, mark the run 'partial', print "budget exhausted, N remaining"
+//   and exit 0. Pair it with --skip-existing so the next run resumes rather
+//   than repeating. Pass --max-minutes none for a deliberate multi-day
+//   hand-run backfill.
 // ============================================================================
 
 import { parseArgs } from 'node:util';
 import { loadEnvForAmazonShared, getSpApiRegionConfig, type SpApiRegion } from '../lib/env.js';
 import { getPgClient } from '../lib/supabase.js';
 import { checkpoint } from '../lib/checkpoint.js';
+import { checkRunBudget, remainingTaskCount, resolveRunStatus, type WorkUnit } from '../lib/run-budget.js';
 import { SpApiClient } from '../lib/sp-api/client.js';
 import { backfillSqp, listPeriods, type SqpPeriodType } from '../lib/sp-api/search-query.js';
 import { resolveMarketplaceFilter } from '../lib/marketplaces.js';
@@ -52,6 +65,7 @@ interface ParsedArgs {
   brandsFilter: string[] | null;    // --brands Wrenbury,Hemswell — picks active ASINs from sku_master
   topN: number | null;              // --top-n 50 — picks top N ASINs by recent units sold from sales_traffic
   delayMs: number;
+  maxMinutes: number | null;        // --max-minutes N, or null when --max-minutes none
   skipExisting: boolean;
   retryFatals: boolean;
   dryRun: boolean;
@@ -72,6 +86,10 @@ function parseCliArgs(): ParsedArgs {
       brands:        { type: 'string' },                       // pick from sku_master by brand(s)
       'top-n':       { type: 'string' },                       // pick top-N by 30d units
       delay:         { type: 'string', default: '60000' },
+      // Wall-clock budget in minutes, or the literal "none". Default 300 sits
+      // inside sqp-sync.yml's 330-minute timeout with room for the run to
+      // finish the unit it is on. See the header note.
+      'max-minutes': { type: 'string', default: '300' },
       'skip-existing': { type: 'boolean', default: false },
       // --retry-fatals: bypass the meta.report_fatal_marker filter (migration
       // 0046). Default behaviour is to skip (asin, marketplace, period) tuples
@@ -130,6 +148,19 @@ function parseCliArgs(): ParsedArgs {
     throw new Error(`--top-n must be a positive integer.`);
   }
 
+  const rawMaxMinutes = (values['max-minutes'] ?? '300').trim();
+  let maxMinutes: number | null;
+  if (rawMaxMinutes.toLowerCase() === 'none') {
+    maxMinutes = null;
+  } else {
+    maxMinutes = Number(rawMaxMinutes);
+    if (!Number.isFinite(maxMinutes) || maxMinutes < 0) {
+      throw new Error(
+        `--max-minutes must be a non-negative number of minutes, or "none" to disable the budget. Got "${rawMaxMinutes}".`,
+      );
+    }
+  }
+
   return {
     periodType,
     from,
@@ -141,6 +172,7 @@ function parseCliArgs(): ParsedArgs {
     brandsFilter,
     topN,
     delayMs: parseInt(values.delay!, 10),
+    maxMinutes,
     skipExisting: values['skip-existing'] ?? false,
     retryFatals: values['retry-fatals'] ?? false,
     dryRun: values['dry-run'] ?? false,
@@ -336,8 +368,16 @@ async function main(): Promise<void> {
   console.log(`    first        ${periods[0]?.start.toISOString().slice(0, 10)} → ${periods[0]?.end.toISOString().slice(0, 10)}`);
   console.log(`    last         ${periods[periods.length - 1]?.start.toISOString().slice(0, 10)} → ${periods[periods.length - 1]?.end.toISOString().slice(0, 10)}`);
   console.log(`  Delay:         ${args.delayMs}ms (floor 60000ms)`);
+  console.log(`  Budget:        ${args.maxMinutes === null ? 'none (--max-minutes none)' : `${args.maxMinutes} min wall-clock`}`);
   console.log(`  Skip existing: ${args.skipExisting}`);
   console.log(`  Dry run:       ${args.dryRun}`);
+
+  if (args.maxMinutes !== null && !args.skipExisting) {
+    console.warn(
+      '  WARNING: a budget is set but --skip-existing is not. A budgeted run that stops early can ' +
+      'only resume if the next run skips what already landed. Add --skip-existing.',
+    );
+  }
 
   const spClient = new SpApiClient({
     region: regionConfig.region,
@@ -371,10 +411,18 @@ async function main(): Promise<void> {
     console.log(`    first 5:     ${asins.slice(0, 5).join(', ')}, ...`);
     console.log(`    last 5:      ${asins.slice(-5).join(', ')}`);
   }
+  // Observed, not assumed: the median gap between consecutive SQP reports in
+  // raw.sp_api_report is 103s across 15 production runs (p90 105s). Amazon's
+  // own report generation, not the 60s createReport floor, is what sets the
+  // pace, so estimating from --delay alone understates a run by ~70%. That
+  // understatement is how the scheduled sweeps came to be scoped past their
+  // own job timeout.
+  const OBSERVED_MS_PER_CALL = 103_000;
+  const msPerCall = Math.max(args.delayMs, OBSERVED_MS_PER_CALL);
   const totalTasks = periods.length * marketplaceIds.length * asins.length;
-  const estDuration = (totalTasks * args.delayMs / 1000 / 60 / 60).toFixed(1);
+  const estDuration = (totalTasks * msPerCall / 1000 / 60 / 60).toFixed(1);
   console.log(`  Total calls:   ${totalTasks.toLocaleString()} (= ${periods.length} periods × ${marketplaceIds.length} markets × ${asins.length} ASINs)`);
-  console.log(`  Est. duration: ~${estDuration} hours wall-clock (createReport starts spaced >= ${args.delayMs}ms; each report's poll/download time counts toward that gap)`);
+  console.log(`  Est. duration: ~${estDuration} hours wall-clock at the observed ${(msPerCall / 1000).toFixed(0)}s per call, before any --skip-existing savings`);
   console.log('');
 
   if (args.dryRun) {
@@ -382,6 +430,11 @@ async function main(): Promise<void> {
     try { await pg.end(); } catch { /* */ }
     return;
   }
+
+  // Hoisted so the catch branch below can close the row out. This CLI predates
+  // withSyncRun() (src/lib/sync-run.ts) and still opens its own meta.sync_run
+  // row by hand; see the note on the catch.
+  let syncRunId: string | null = null;
 
   try {
     checkpoint('before meta.connection upsert');
@@ -405,8 +458,31 @@ async function main(): Promise<void> {
        RETURNING sync_run_id`,
       [connectionId, fromDate.toISOString(), toDate.toISOString()],
     );
-    const syncRunId = runRows[0]!.sync_run_id;
+    const runId = runRows[0]!.sync_run_id;
+    syncRunId = runId;
     checkpoint('after meta.sync_run insert');
+
+    // A runner timeout is not the clean budget stop below: the process is being
+    // killed, so it is a genuine failure and must read as one. GitHub sends
+    // SIGINT (then SIGKILL a few seconds later) when timeout-minutes fires or
+    // somebody cancels the job, which is just enough to close the row out
+    // instead of leaving a 'running' zombie for the 24-hour orphan reaper.
+    const onTerminate = (signal: NodeJS.Signals): void => {
+      void (async () => {
+        console.error(`\nReceived ${signal}. Marking this run failed: a kill is not a clean stop.`);
+        try {
+          await pg.query(
+            `UPDATE meta.sync_run
+                SET finished_at = NOW(), status = 'failed', error_message = $2
+              WHERE sync_run_id = $1 AND status = 'running'`,
+            [runId, `terminated by ${signal} (runner timeout or manual cancel)`],
+          );
+        } catch { /* connection may already be gone */ }
+        process.exit(1);
+      })();
+    };
+    process.once('SIGTERM', onTerminate);
+    process.once('SIGINT', onTerminate);
 
     let existingKeys: Set<string> | undefined;
     if (args.skipExisting) {
@@ -432,51 +508,168 @@ async function main(): Promise<void> {
     }
     console.log('');
 
+    // ------------------------------------------------------------------
+    // Budgeted unit loop.
+    //
+    // The work is cut into (period, marketplace, ASIN batch) units and
+    // backfillSqp() is called once per unit, so the budget can be checked at
+    // every boundary rather than only once at the top of a multi-hour sweep.
+    // Nothing is buffered across a unit: the upserts inside backfillSqp()
+    // autocommit in batches of 500, so whatever a finished unit landed is
+    // already committed and a stop between units never loses it.
+    //
+    // Batch size trades budget granularity against overshoot. Across 15
+    // production runs the median gap between consecutive SQP reports is 103s
+    // (p90 105s), so a 10-ASIN unit is about 17 minutes. That is the most the
+    // run can overrun --max-minutes, and it fits inside the 30 minutes that
+    // sqp-sync.yml's 330-minute timeout leaves above the 300-minute default.
+    // ------------------------------------------------------------------
+    const ASIN_BATCH_SIZE = 10;
+
+    type SqpUnit = WorkUnit & {
+      period: { start: Date; end: Date };
+      marketplaceId: string;
+      asins: string[];
+    };
+    const units: SqpUnit[] = [];
+    for (const period of periods) {
+      const periodStartIso = period.start.toISOString().slice(0, 10);
+      for (const marketplaceId of marketplaceIds) {
+        for (let i = 0; i < asins.length; i += ASIN_BATCH_SIZE) {
+          const batch = asins.slice(i, i + ASIN_BATCH_SIZE);
+          // Same key shape backfillSqp() filters on, so taskCount is the number
+          // of calls this unit will really make and "N remaining" is honest.
+          const taskCount = batch.filter(
+            (asin) => !existingKeys?.has(`${args.periodType}|${periodStartIso}|${marketplaceId}|${asin}`),
+          ).length;
+          units.push({
+            label: `${periodStartIso} ${marketplaceId} asins ${i + 1}-${i + batch.length}`,
+            taskCount,
+            period,
+            marketplaceId,
+            asins: batch,
+          });
+        }
+      }
+    }
+
+    const pendingTasks = remainingTaskCount(units, 0);
+    console.log(`  Pending:       ${pendingTasks} call(s) across ${units.length} unit(s) of up to ${ASIN_BATCH_SIZE} ASIN(s)`);
+    console.log('');
+
     checkpoint('before backfillSqp');
     const startedAt = Date.now();
-    const result = await backfillSqp({
-      spClient,
-      pg,
-      connectionId,
-      syncRunId,
-      marketplaceIds,
-      asins,
-      periodType: args.periodType,
-      fromDate,
-      toDate,
-      delayMs: args.delayMs,
-      ...(existingKeys ? { existingKeys } : {}),
-      onProgress: (info) => {
-        const pct = ((info.done / info.total) * 100).toFixed(1).padStart(5);
-        console.log(`  [${pct}%] ${info.periodStart} → ${info.periodEnd} ${info.marketplace.padEnd(15)} ${info.asin} → ${info.rows} rows`);
-      },
-    });
+    let tasksRun = 0;
+    let tasksSkipped = 0;
+    let tasksNoData = 0;
+    let tasksFailed = 0;
+    let totalRows = 0;
+    let tasksDone = 0;
+    let budgetExhausted = false;
+    let remainingAtStop = 0;
+
+    for (let i = 0; i < units.length; i++) {
+      const unit = units[i]!;
+
+      // Units with nothing left to do cost no API calls, so they never need to
+      // spend budget; running them keeps backfillSqp's skip accounting right.
+      if (unit.taskCount > 0) {
+        const decision = checkRunBudget({
+          startedAtMs: startedAt,
+          nowMs: Date.now(),
+          maxMinutes: args.maxMinutes,
+          remainingTasks: remainingTaskCount(units, i),
+        });
+        if (decision.action === 'stop') {
+          budgetExhausted = true;
+          remainingAtStop = decision.remainingTasks;
+          checkpoint(`budget gone before ${unit.label}`);
+          console.log('');
+          console.log(decision.message);
+          break;
+        }
+      }
+
+      const result = await backfillSqp({
+        spClient,
+        pg,
+        connectionId,
+        syncRunId: runId,
+        marketplaceIds: [unit.marketplaceId],
+        asins: unit.asins,
+        periodType: args.periodType,
+        fromDate: unit.period.start,
+        toDate: unit.period.end,
+        delayMs: args.delayMs,
+        ...(existingKeys ? { existingKeys } : {}),
+        onProgress: (info) => {
+          tasksDone++;
+          const pct = ((tasksDone / Math.max(1, pendingTasks)) * 100).toFixed(1).padStart(5);
+          console.log(`  [${pct}%] ${info.periodStart} → ${info.periodEnd} ${info.marketplace.padEnd(15)} ${info.asin} → ${info.rows} rows`);
+        },
+      });
+
+      pg = result.pg;
+      tasksRun += result.tasksRun;
+      tasksSkipped += result.tasksSkipped;
+      tasksNoData += result.tasksNoData;
+      tasksFailed += result.tasksFailed;
+      totalRows += result.totalRows;
+    }
 
     const durationMin = ((Date.now() - startedAt) / 60_000).toFixed(1);
-
-    pg = result.pg;
     checkpoint('after backfillSqp');
 
+    // 'partial' when the run stopped itself on the budget, 'success' when it
+    // got through everything. Never written by the failure paths: a throw is
+    // handled by the catch below, and a kill by the signal handler above.
+    const runStatus = resolveRunStatus({ budgetExhausted });
     await pg.query(
       `UPDATE meta.sync_run
-         SET finished_at = NOW(), status = 'success',
-             rows_fetched = $2, rows_upserted = $2
+         SET finished_at = NOW(), status = $2,
+             rows_fetched = $3, rows_upserted = $3
        WHERE sync_run_id = $1`,
-      [syncRunId, result.totalRows],
+      [runId, runStatus, totalRows],
     );
 
     console.log('');
     console.log(
-      `Done in ${durationMin} min. ${result.tasksRun} call(s) made, ${result.tasksSkipped} skipped (--skip-existing), ` +
-      `${result.tasksNoData} (asin, period) tuple(s) returned no data (FATAL/CANCELLED — logged to meta.sync_log), ` +
-      `${result.totalRows} rows upserted across ${marketplaceIds.length} marketplace(s), ${result.periodCount} period(s), ${result.asinCount} ASIN(s).`,
+      `Done in ${durationMin} min. ${tasksRun} call(s) made, ${tasksSkipped} skipped (--skip-existing), ` +
+      `${tasksNoData} (asin, period) tuple(s) returned no data (FATAL/CANCELLED, logged to meta.sync_log), ` +
+      `${totalRows} rows upserted across ${marketplaceIds.length} marketplace(s), ${periods.length} period(s), ${asins.length} ASIN(s).`,
     );
-    if (result.tasksFailed > 0) {
+    console.log(`Run ${runId} marked '${runStatus}' in meta.sync_run.`);
+    if (budgetExhausted) {
+      console.log(
+        `Stopped on the ${args.maxMinutes}-minute budget with ${remainingAtStop} call(s) unstarted. ` +
+        `Everything already pulled is committed. Re-run the same command with --skip-existing to take the rest; ` +
+        `exiting 0 because this was a clean stop, not a crash.`,
+      );
+    }
+    if (tasksFailed > 0) {
       console.warn(
-        `  ${result.tasksFailed} task(s) still failed after one retry (usually a transient Amazon report-queue backlog). ` +
+        `  ${tasksFailed} task(s) still failed after one retry (usually a transient Amazon report-queue backlog). ` +
         `Re-run the same command with --skip-existing to pick them up.`,
       );
     }
+  } catch (err) {
+    // A crash stays a failure. This CLI does not use withSyncRun(), so it has
+    // to close its own row out: without this, a throw left the row at 'running'
+    // for the 24-hour orphan reaper, which is the same "dead feed reads as
+    // busy" hole the budget stop closes.
+    if (syncRunId) {
+      try {
+        await pg.query(
+          `UPDATE meta.sync_run
+              SET finished_at = NOW(), status = 'failed', error_message = $2
+            WHERE sync_run_id = $1 AND status = 'running'`,
+          [syncRunId, err instanceof Error ? err.message : String(err)],
+        );
+      } catch (updateErr) {
+        console.error(`Could not mark sync_run ${syncRunId} failed: ${(updateErr as Error).message}`);
+      }
+    }
+    throw err;
   } finally {
     try { await pg.end(); } catch { /* may already be ended by recent eviction */ }
   }
