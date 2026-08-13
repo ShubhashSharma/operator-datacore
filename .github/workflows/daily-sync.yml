@@ -224,6 +224,54 @@ jobs:
           SP_API_NA_MARKETPLACE_IDS: ${{ secrets.SP_API_NA_MARKETPLACE_IDS }}
         run: npm run inventory-snapshot -- --region na
 
+      - name: Pull AWD inventory (NA)
+        # AWD is a US-only programme, so this is an NA-only step. It sits next
+        # to the FBA snapshot because the shipment planner treats them as one
+        # picture: AWD is a source it draws from, FBA is the destination.
+        #
+        # Never scheduled until 2026-08-13, so the lake carried one snapshot
+        # from 19 June and the planner spent eight weeks proposing against a
+        # stock count nearly two months old.
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SP_API_LWA_CLIENT_ID: ${{ secrets.SP_API_LWA_CLIENT_ID }}
+          SP_API_LWA_CLIENT_SECRET: ${{ secrets.SP_API_LWA_CLIENT_SECRET }}
+          SP_API_NA_REFRESH_TOKEN: ${{ secrets.SP_API_NA_REFRESH_TOKEN }}
+          SP_API_NA_MARKETPLACE_IDS: ${{ secrets.SP_API_NA_MARKETPLACE_IDS }}
+        run: npm run awd-inventory-snapshot -- --region na
+
+      - name: Pull FBA inbound shipments (EU + NA)
+        # One step, both regions: the v0 getShipments list is account-wide
+        # within a region, so the CLI loops regions itself rather than being
+        # called twice. Took 410s on its first production run, which is why it
+        # sits here rather than in the shorter jobs above.
+        #
+        # This is what stops the planner re-proposing stock that is already
+        # moving. On the day it first ran, proposals fell from 1,188 units to
+        # 348 because 4,063 units turned out to be in transit already.
+        #
+        # continue-on-error: an inbound feed that fails should not red-X the
+        # whole daily-sync, and its 3-day freshness budget surfaces a genuine
+        # outage. Losing a day of inbound means the planner over-proposes,
+        # which is visible and recoverable; losing the whole sync is not.
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SP_API_LWA_CLIENT_ID: ${{ secrets.SP_API_LWA_CLIENT_ID }}
+          SP_API_LWA_CLIENT_SECRET: ${{ secrets.SP_API_LWA_CLIENT_SECRET }}
+          SP_API_REFRESH_TOKEN: ${{ secrets.SP_API_REFRESH_TOKEN }}
+          SP_API_REGION: ${{ secrets.SP_API_REGION }}
+          SP_API_MARKETPLACE_IDS: ${{ secrets.SP_API_MARKETPLACE_IDS }}
+          SP_API_NA_REFRESH_TOKEN: ${{ secrets.SP_API_NA_REFRESH_TOKEN }}
+          SP_API_NA_MARKETPLACE_IDS: ${{ secrets.SP_API_NA_MARKETPLACE_IDS }}
+        run: npm run ingest-inbound-shipments
+
       - name: Pull Ads SP + SD daily (primary region — EU)
         # Amazon's Ads report queue can leave a report PENDING past the poll
         # ceiling (esp. the larger US profile) — transient slowness the CLI
@@ -380,6 +428,14 @@ jobs:
           SP_API_LWA_CLIENT_ID: ${{ secrets.SP_API_LWA_CLIENT_ID }}
           SP_API_LWA_CLIENT_SECRET: ${{ secrets.SP_API_LWA_CLIENT_SECRET }}
           SP_API_NA_REFRESH_TOKEN: ${{ secrets.SP_API_NA_REFRESH_TOKEN }}
+          # The last step in this workflow that was missing its marketplace ids,
+          # found by auditing all 24 SP-API steps on 2026-08-13. Every other NA
+          # step sets this; finances did not, which is the same shape as the
+          # incident that stamped every EU financial event as US. Harmless today
+          # only because env.ts now falls back to the per-region default rather
+          # than the old US one, and NA's default happens to be correct. It stops
+          # being harmless the moment NA covers CA or MX.
+          SP_API_NA_MARKETPLACE_IDS: ${{ secrets.SP_API_NA_MARKETPLACE_IDS }}
         run: npm run ingest-finances -- --region na --days 3
 
       - name: Pull Settlements (EU)
