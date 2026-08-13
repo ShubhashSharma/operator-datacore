@@ -21,6 +21,15 @@ name: SQP sync (weekly + monthly)
 # Idempotent: --skip-existing drops (period, marketplace, ASIN) tuples already
 # present, so re-runs and overlapping trailing windows never duplicate work.
 #
+# The CLI stops itself: --max-minutes 300 is the primary time control, and the
+# job's timeout-minutes is only a backstop. When the budget runs out the CLI
+# commits what landed, marks the meta.sync_run row 'partial', prints
+# "budget exhausted, N remaining" and exits 0, so a clean stop is visibly
+# different from a crash. Before that existed the job simply ran until GitHub
+# killed it, which GitHub reports as `cancelled` rather than `failure`: no
+# alert fired and the sync_run row stayed at 'running', so meta.sync_freshness
+# read a dead feed as busy. Four consecutive scheduled runs died that way.
+#
 # REQUIRED REPO SECRETS (same values as the local .env; most already set for
 # daily-sync.yml):
 #   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_DB_URL
@@ -43,13 +52,17 @@ on:
         options: [WEEK, MONTH]
         default: WEEK
       count:
-        description: "Trailing periods to sweep (weeks or months). Blank = 2 for WEEK, 2 for MONTH."
+        description: "Trailing periods to sweep (weeks or months). Blank = 1 for WEEK, 1 for MONTH."
         type: string
         default: ""
       top_n:
         description: "Top N ASINs by 30-day units, per marketplace"
         type: string
         default: "75"
+      retry_fatals:
+        description: "Ignore FATAL skip markers and re-ask Amazon. Use to recover a period that was marked while it was still open."
+        type: boolean
+        default: false
 
 # Keep the weekly WEEK run and the monthly MONTH run from cancelling each
 # other, and never cancel a pull mid-flight (a killed run wastes SP-API quota).
@@ -63,14 +76,20 @@ permissions:
 jobs:
   sqp:
     runs-on: ubuntu-latest
-    # Pacing is now elapsed-aware (remainingSpacingMs): each report's ~40-60s
-    # poll/download counts toward the 60s createReport spacing, so a call costs
-    # ~60s wall-clock, not ~104s (poll + a full 60s sleep on top). Worst case is
-    # a cold WEEK run with no history: top-75 x 2 weeks aligned = 3 periods x 75
-    # = 225 calls x 60s ~= 3.75h for one region, comfortably under 330 min.
-    # Steady state (skip-existing, one new period) is ~75 calls ~= 75 min.
-    # (Before this fix a 4-period x 75 = 300-call sweep took ~8.7h and blew the
-    # 6h CI cap every run, which is what let the backlog snowball.)
+    # Backstop only. The CLI's --max-minutes 300 is what actually stops the run.
+    #
+    # Measured pace, from the gap between consecutive SQP reports in
+    # raw.sp_api_report across 15 production runs: median 103s per call, p90
+    # 105s. The 60s createReport floor is therefore never the binding
+    # constraint; Amazon's own report generation is. The earlier estimate of
+    # ~60s per call was optimistic by ~70%, which is why every scheduled run
+    # since 2026-08-03 hit this timeout at exactly 330 minutes.
+    #
+    # 330 = 300 (CLI budget) + 30. The 30 covers the ASIN batch the CLI is
+    # already inside when the budget expires: it checks between units of 10
+    # ASINs, which is ~17 min at 103s per call. Do not lower this below about
+    # 320 without shrinking --max-minutes to match, or the backstop starts
+    # firing before the clean stop can.
     timeout-minutes: 330
     strategy:
       fail-fast: false
@@ -148,14 +167,35 @@ jobs:
               *)           PT="WEEK" ;;
             esac
           fi
+          # Scope, sized from the measured 103s per call (see timeout-minutes).
+          # The window is counted back from yesterday and then widened to
+          # period boundaries, so a count of N aligns to N+1 periods: the last
+          # of them is the current, still-incomplete period.
+          #
+          #   was: --months 2 -> 3 periods x 75 ASINs = 225 calls x 103s = 386 min
+          #   now: --months 1 -> 2 periods x 75 ASINs = 150 calls x 103s = 258 min
+          #
+          # 386 min is over the 330-minute backstop, which is exactly why the
+          # MONTH runs died. 258 min sits inside the 300-minute CLI budget, and
+          # one period on its own is 75 calls = 129 min, so a single period
+          # still fits even if Amazon runs at half the measured pace. That is
+          # the property phase 0.6 asks for.
+          #
+          # Periods are worked oldest-first, so the period that gets dropped if
+          # the budget does bite is the current incomplete one, which has no
+          # publishable data anyway. top_n stays at 75: a good MONTH run lands
+          # data for ~74 ASINs per marketplace, so cutting it would cost real
+          # coverage where cutting the count costs almost none.
           if [ "$PT" = "MONTH" ]; then
-            COUNT_FLAG="--months"; [ -z "$CNT" ] && CNT="2"
+            COUNT_FLAG="--months"; [ -z "$CNT" ] && CNT="1"
           else
-            # 2 trailing weeks (aligns to 3 periods) keeps the scheduled sweep
-            # well under the 6h cap while still re-pulling recently-published
-            # weeks for attribution ripening. Widen via the count input for a
-            # deliberate deeper backfill.
-            COUNT_FLAG="--weeks";  [ -z "$CNT" ] && CNT="2"
+            # WEEK had the same arithmetic problem: --weeks 2 aligned to 3
+            # periods = 225 calls = 386 min, and the 2026-08-12 pair died on it.
+            # 1 trailing week aligns to 2 periods (the just-closed week plus the
+            # current partial one) = 150 calls = 258 min. Widen via the count
+            # input for a deliberate deeper backfill; the budget will stop it
+            # cleanly and it can be resumed.
+            COUNT_FLAG="--weeks";  [ -z "$CNT" ] && CNT="1"
           fi
           [ -z "$TOPN" ] && TOPN="75"
 
@@ -167,11 +207,30 @@ jobs:
           # marketplaces we report on; extend here if that changes.
           if [ "${{ matrix.region }}" = "eu" ]; then MKT="UK"; else MKT="US"; fi
 
-          echo "Pulling SQP: grain=$PT window=$CNT region=${{ matrix.region }} marketplace=$MKT top_n=$TOPN (skip-existing)"
+          # Recovery mode. A period marked FATAL while it was still open is
+          # blocked permanently, and only ignoring the markers can unblock it.
+          # July 2026 MONTH is the live example: 75 UK and 78 US markers were
+          # written on 15-16 July, mid-month, and July now holds data for 10 UK
+          # and 6 US ASINs against June's 74 and 72.
+          #
+          # Off by default. It costs a full call for every tuple Amazon genuinely
+          # has no data for, which is most of them on a normal run, so this is a
+          # deliberate act rather than something to leave on.
+          RETRY=""
+          if [ "${{ github.event.inputs.retry_fatals }}" = "true" ]; then
+            RETRY="--retry-fatals"
+            echo "::notice::retry_fatals ON — ignoring FATAL markers. Expect the run to use its full budget."
+          fi
+
+          echo "Pulling SQP: grain=$PT window=$CNT region=${{ matrix.region }} marketplace=$MKT top_n=$TOPN (skip-existing, 300 min budget) ${RETRY:-}"
+          # --max-minutes and --skip-existing go together: the budget can only
+          # stop early safely if the next run resumes instead of repeating.
           npm run backfill-search-query -- \
             --period-type "$PT" \
             "$COUNT_FLAG" "$CNT" \
             --region "${{ matrix.region }}" \
             --marketplaces "$MKT" \
             --top-n "$TOPN" \
-            --skip-existing
+            --max-minutes 300 \
+            --skip-existing \
+            ${RETRY}
