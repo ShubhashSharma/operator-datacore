@@ -59,6 +59,10 @@ on:
         description: "Top N ASINs by 30-day units, per marketplace"
         type: string
         default: "75"
+      retry_fatals:
+        description: "Ignore FATAL skip markers and re-ask Amazon. Use to recover a period that was marked while it was still open."
+        type: boolean
+        default: false
 
 # Keep the weekly WEEK run and the monthly MONTH run from cancelling each
 # other, and never cancel a pull mid-flight (a killed run wastes SP-API quota).
@@ -203,7 +207,22 @@ jobs:
           # marketplaces we report on; extend here if that changes.
           if [ "${{ matrix.region }}" = "eu" ]; then MKT="UK"; else MKT="US"; fi
 
-          echo "Pulling SQP: grain=$PT window=$CNT region=${{ matrix.region }} marketplace=$MKT top_n=$TOPN (skip-existing, 300 min budget)"
+          # Recovery mode. A period marked FATAL while it was still open is
+          # blocked permanently, and only ignoring the markers can unblock it.
+          # July 2026 MONTH is the live example: 75 UK and 78 US markers were
+          # written on 15-16 July, mid-month, and July now holds data for 10 UK
+          # and 6 US ASINs against June's 74 and 72.
+          #
+          # Off by default. It costs a full call for every tuple Amazon genuinely
+          # has no data for, which is most of them on a normal run, so this is a
+          # deliberate act rather than something to leave on.
+          RETRY=""
+          if [ "${{ github.event.inputs.retry_fatals }}" = "true" ]; then
+            RETRY="--retry-fatals"
+            echo "::notice::retry_fatals ON — ignoring FATAL markers. Expect the run to use its full budget."
+          fi
+
+          echo "Pulling SQP: grain=$PT window=$CNT region=${{ matrix.region }} marketplace=$MKT top_n=$TOPN (skip-existing, 300 min budget) ${RETRY:-}"
           # --max-minutes and --skip-existing go together: the budget can only
           # stop early safely if the next run resumes instead of repeating.
           npm run backfill-search-query -- \
@@ -213,4 +232,5 @@ jobs:
             --marketplaces "$MKT" \
             --top-n "$TOPN" \
             --max-minutes 300 \
-            --skip-existing
+            --skip-existing \
+            ${RETRY}
