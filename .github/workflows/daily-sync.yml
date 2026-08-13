@@ -380,6 +380,14 @@ jobs:
           SP_API_LWA_CLIENT_ID: ${{ secrets.SP_API_LWA_CLIENT_ID }}
           SP_API_LWA_CLIENT_SECRET: ${{ secrets.SP_API_LWA_CLIENT_SECRET }}
           SP_API_NA_REFRESH_TOKEN: ${{ secrets.SP_API_NA_REFRESH_TOKEN }}
+          # The last step in this workflow that was missing its marketplace ids,
+          # found by auditing all 24 SP-API steps on 2026-08-13. Every other NA
+          # step sets this; finances did not, which is the same shape as the
+          # incident that stamped every EU financial event as US. Harmless today
+          # only because env.ts now falls back to the per-region default rather
+          # than the old US one, and NA's default happens to be correct. It stops
+          # being harmless the moment NA covers CA or MX.
+          SP_API_NA_MARKETPLACE_IDS: ${{ secrets.SP_API_NA_MARKETPLACE_IDS }}
         run: npm run ingest-finances -- --region na --days 3
 
       - name: Pull Settlements (EU)
