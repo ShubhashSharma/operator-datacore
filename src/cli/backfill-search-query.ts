@@ -49,7 +49,7 @@ import { parseArgs } from 'node:util';
 import { loadEnvForAmazonShared, getSpApiRegionConfig, type SpApiRegion } from '../lib/env.js';
 import { getPgClient } from '../lib/supabase.js';
 import { checkpoint } from '../lib/checkpoint.js';
-import { checkRunBudget, remainingTaskCount, resolveRunStatus, type WorkUnit } from '../lib/run-budget.js';
+import { budgetExhaustedMessage, checkRunBudget, remainingTaskCount, resolveRunStatus, type WorkUnit } from '../lib/run-budget.js';
 import { SpApiClient } from '../lib/sp-api/client.js';
 import { backfillSqp, listPeriods, type SqpPeriodType } from '../lib/sp-api/search-query.js';
 import { resolveMarketplaceFilter } from '../lib/marketplaces.js';
@@ -518,11 +518,21 @@ async function main(): Promise<void> {
     // autocommit in batches of 500, so whatever a finished unit landed is
     // already committed and a stop between units never loses it.
     //
-    // Batch size trades budget granularity against overshoot. Across 15
-    // production runs the median gap between consecutive SQP reports is 103s
-    // (p90 105s), so a 10-ASIN unit is about 17 minutes. That is the most the
-    // run can overrun --max-minutes, and it fits inside the 30 minutes that
-    // sqp-sync.yml's 330-minute timeout leaves above the 300-minute default.
+    // Batch size trades budget granularity against the cost of re-deriving the
+    // skip set. It is no longer what bounds the overshoot: backfillSqp takes a
+    // deadlineMs and checks it before every task, and caps each report poll at
+    // the budget left, so the run stops at a task boundary rather than a unit
+    // one.
+    //
+    // The old note here claimed a 10-ASIN unit was "about 17 minutes, the most
+    // the run can overrun". That held only while every call behaved: across 15
+    // production runs the median gap between consecutive SQP reports is 103s.
+    // It stopped holding under --retry-fatals, where a unit is deliberately
+    // full of tuples Amazon has already failed once and each is entitled to a
+    // 30-minute poll. On 2026-08-13 the na leg opened new reports 4 and 21
+    // minutes past its 300-minute budget and was killed by the 330-minute
+    // backstop mid-poll; the eu leg finished 21 minutes over and only looked
+    // fine because it landed inside the margin.
     // ------------------------------------------------------------------
     const ASIN_BATCH_SIZE = 10;
 
@@ -601,6 +611,10 @@ async function main(): Promise<void> {
         fromDate: unit.period.start,
         toDate: unit.period.end,
         delayMs: args.delayMs,
+        // The deadline the unit itself must respect. The check above decides
+        // whether this unit may start; this decides what it may do once it has,
+        // which is the half that was missing.
+        ...(args.maxMinutes === null ? {} : { deadlineMs: startedAt + args.maxMinutes * 60_000 }),
         ...(existingKeys ? { existingKeys } : {}),
         onProgress: (info) => {
           tasksDone++;
@@ -615,6 +629,19 @@ async function main(): Promise<void> {
       tasksNoData += result.tasksNoData;
       tasksFailed += result.tasksFailed;
       totalRows += result.totalRows;
+
+      // A unit that ran out of time mid-way ends the run too. Without this the
+      // loop would come back for the next unit, fail the boundary check and
+      // stop anyway, but it would report the wrong remaining count and it would
+      // have spent another pacing sleep discovering what this already knows.
+      if (result.budgetExhausted) {
+        budgetExhausted = true;
+        remainingAtStop = result.tasksUnstarted + remainingTaskCount(units, i + 1);
+        checkpoint(`budget gone inside ${unit.label}`);
+        console.log('');
+        console.log(budgetExhaustedMessage(remainingAtStop));
+        break;
+      }
     }
 
     const durationMin = ((Date.now() - startedAt) / 60_000).toFixed(1);

@@ -18,6 +18,8 @@ import assert from 'node:assert/strict';
 import {
   checkRunBudget,
   budgetExhaustedMessage,
+  clampWaitToBudget,
+  remainingBudgetMs,
   remainingTaskCount,
   resolveRunStatus,
   type WorkUnit,
@@ -245,5 +247,150 @@ describe('the loop as the CLI drives it', () => {
     assert.equal(result.status, 'partial');
     assert.equal(result.tasksAttempted, 0);
     assert.equal(result.message, 'budget exhausted, 30 remaining');
+  });
+});
+
+// ============================================================================
+// The per-task deadline (2026-08-13 regression)
+//
+// The suite above proves the run stops at a UNIT boundary. Production showed
+// that is not enough. Run 31705060302, na leg: started 13:28 with a 300-minute
+// budget, so its deadline was 18:28. It opened new SQP reports at 18:32 and
+// 18:49 and was still polling one when the 330-minute job backstop killed it at
+// 18:58. The eu leg finished 21 minutes over budget and passed only because it
+// landed inside the margin.
+//
+// Nothing above was broken. The last unit-boundary check passed before 18:28,
+// and the ten tasks inside that unit then ran unconditionally, each entitled to
+// a 30-minute report poll. --retry-fatals makes it acute because the unit is
+// deliberately full of tuples Amazon has already failed once.
+// ============================================================================
+
+describe('remainingBudgetMs: how long the thing I am about to start may take', () => {
+  it('is the budget less the time already spent', () => {
+    assert.equal(
+      remainingBudgetMs({ startedAtMs: T0, nowMs: T0 + 100 * MINUTE, maxMinutes: 300 }),
+      200 * MINUTE,
+    );
+  });
+
+  it('is zero once the deadline has passed, never negative', () => {
+    assert.equal(remainingBudgetMs({ startedAtMs: T0, nowMs: T0 + 301 * MINUTE, maxMinutes: 300 }), 0);
+    assert.equal(remainingBudgetMs({ startedAtMs: T0, nowMs: T0 + 900 * MINUTE, maxMinutes: 300 }), 0);
+  });
+
+  it('is null when there is no budget, which is not the same as zero', () => {
+    // 0 means "stop"; null means "no limit". Collapsing the two either stops a
+    // --max-minutes none run immediately or lets a budgeted one run forever.
+    assert.equal(remainingBudgetMs({ startedAtMs: T0, nowMs: T0 + MINUTE, maxMinutes: null }), null);
+  });
+});
+
+describe('clampWaitToBudget: a single poll must not outlive the run', () => {
+  const POLL_CAP = 30 * MINUTE;
+
+  it('leaves the caller cap alone when there is plenty of budget', () => {
+    assert.equal(clampWaitToBudget(POLL_CAP, 200 * MINUTE), POLL_CAP);
+  });
+
+  it('cuts the poll to what is actually left', () => {
+    // The exact case that killed na: 4 minutes of budget left, a report that
+    // would otherwise have been given 30.
+    assert.equal(clampWaitToBudget(POLL_CAP, 4 * MINUTE), 4 * MINUTE);
+  });
+
+  it('is zero when the budget is gone, so the caller must not start', () => {
+    assert.equal(clampWaitToBudget(POLL_CAP, 0), 0);
+  });
+
+  it('passes the cap straight through when there is no budget', () => {
+    assert.equal(clampWaitToBudget(POLL_CAP, null), POLL_CAP);
+  });
+
+  it('never returns more than the caller asked for, however much budget remains', () => {
+    assert.equal(clampWaitToBudget(5 * MINUTE, 300 * MINUTE), 5 * MINUTE);
+  });
+});
+
+describe('the task loop inside a unit', () => {
+  /**
+   * Replays backfillSqp's inner loop: check the deadline before each task, cap
+   * the poll at what is left, and stop at a task boundary. `msPerTask` is what
+   * a task actually costs, `pollCapMs` what it would be allowed if unbounded.
+   */
+  const runUnit = (params: {
+    taskCount: number;
+    startOffsetMin: number;
+    maxMinutes: number;
+    msPerTask: number;
+  }): { attempted: number; unstarted: number; finishedAtMin: number; overrunMin: number } => {
+    const deadlineMs = T0 + params.maxMinutes * MINUTE;
+    let now = T0 + params.startOffsetMin * MINUTE;
+    let attempted = 0;
+
+    for (let i = 0; i < params.taskCount; i++) {
+      const left = Math.max(0, deadlineMs - now);
+      if (left === 0) {
+        return {
+          attempted,
+          unstarted: params.taskCount - i,
+          finishedAtMin: (now - T0) / MINUTE,
+          overrunMin: (now - deadlineMs) / MINUTE,
+        };
+      }
+      attempted++;
+      // The poll is capped at the budget left, so a task cannot run past it.
+      now += Math.min(params.msPerTask, left);
+    }
+    return {
+      attempted,
+      unstarted: 0,
+      finishedAtMin: (now - T0) / MINUTE,
+      overrunMin: Math.max(0, (now - deadlineMs) / MINUTE),
+    };
+  };
+
+  it('does not start a task after the deadline, which is what na did twice', () => {
+    // A unit of 10 that begins at minute 295 of a 300-minute budget, each task
+    // stalling the full 30-minute poll. Before the fix all ten ran and the job
+    // was killed. Now one starts, capped, and the rest are left.
+    const result = runUnit({ taskCount: 10, startOffsetMin: 295, maxMinutes: 300, msPerTask: 30 * MINUTE });
+
+    assert.equal(result.attempted, 1, 'only the task that began inside the budget');
+    assert.equal(result.unstarted, 9);
+  });
+
+  it('caps that last task so the run cannot overrun at all', () => {
+    const result = runUnit({ taskCount: 10, startOffsetMin: 295, maxMinutes: 300, msPerTask: 30 * MINUTE });
+
+    assert.equal(result.overrunMin, 0, 'the poll was cut to the 5 minutes that were left');
+    assert.equal(result.finishedAtMin, 300);
+  });
+
+  it('reproduces the old behaviour to show what changed', () => {
+    // Same unit with no deadline visible inside it: all ten tasks run, the unit
+    // ends at minute 595, and a 330-minute job dies 265 minutes earlier. This
+    // is the pre-fix path, kept as the contrast the fix is measured against.
+    const uncapped = 295 + 10 * 30;
+    assert.equal(uncapped, 595);
+    assert.ok(uncapped > 330, 'the old path ran well past the job backstop');
+  });
+
+  it('a healthy unit is unaffected: nothing stops early on a normal run', () => {
+    // 10 tasks at the measured 103s median, starting at minute 100.
+    const result = runUnit({ taskCount: 10, startOffsetMin: 100, maxMinutes: 300, msPerTask: 103_000 });
+
+    assert.equal(result.attempted, 10);
+    assert.equal(result.unstarted, 0);
+    assert.equal(result.overrunMin, 0);
+  });
+
+  it('the eu leg 21-minute overrun is closed too', () => {
+    // eu finished at 321 against a 300 budget. Its last unit began inside the
+    // budget and ran over; capped, it stops exactly on 300 with work left.
+    const result = runUnit({ taskCount: 10, startOffsetMin: 290, maxMinutes: 300, msPerTask: 6 * MINUTE });
+
+    assert.equal(result.overrunMin, 0);
+    assert.ok(result.unstarted > 0, 'the remainder is left for the next --skip-existing run');
   });
 });
