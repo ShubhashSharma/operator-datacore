@@ -541,6 +541,46 @@ jobs:
           fi
           npm run ingest-inventory-age
 
+      - name: Pull FBA removal orders (EU + NA, weekly)
+        if: always()
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SP_API_LWA_CLIENT_ID: ${{ secrets.SP_API_LWA_CLIENT_ID }}
+          SP_API_LWA_CLIENT_SECRET: ${{ secrets.SP_API_LWA_CLIENT_SECRET }}
+          SP_API_REFRESH_TOKEN: ${{ secrets.SP_API_REFRESH_TOKEN }}
+          SP_API_REGION: ${{ secrets.SP_API_REGION }}
+          SP_API_MARKETPLACE_IDS: ${{ secrets.SP_API_MARKETPLACE_IDS }}
+          SP_API_NA_REFRESH_TOKEN: ${{ secrets.SP_API_NA_REFRESH_TOKEN }}
+          SP_API_NA_MARKETPLACE_IDS: ${{ secrets.SP_API_NA_MARKETPLACE_IDS }}
+        run: |
+          # Removal and disposal fees arrive from Amazon with no SKU and no ASIN,
+          # only an order id. This report is the other half of that join, so
+          # without it analytics.removal_disposal_cost_by_asin cannot place 92%
+          # of the money and /storage-review prices exits blind.
+          #
+          # Weekly on the Monday gate, matching inventory-age above and the 8-day
+          # budget migration 0077 puts in meta.sync_cadence. Removal orders are
+          # sporadic and the report takes minutes to generate, so daily would
+          # spend quota re-reading an unchanged file.
+          #
+          # The default 90-day window is right for the recurring run only because
+          # the table keeps what earlier runs found. The one-off 730-day backfill
+          # is a manual step, not this.
+          #
+          # continue-on-error: attribution is a reporting improvement, not a
+          # money path. A failed pull leaves last week's rows in place and the
+          # freshness job below is what escalates it.
+          DOW=$(date -u +%u)
+          if [ "$DOW" -ne 1 ] && [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
+            echo "Day-of-week $DOW is not Monday and not a manual run; skipping removal-order pull."
+            exit 0
+          fi
+          npm run ingest-removal-orders
+
   # ============================================================================
   # freshness — dead-man's-switch. needs: every producing job so it evaluates
   # POST-refresh state (previously it lived inside phase7-ingests and raced the
