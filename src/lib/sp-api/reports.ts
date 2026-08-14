@@ -66,6 +66,15 @@ export interface RunReportOpts {
   dataStartTime?: Date;
   dataEndTime?: Date;
   reportOptions?: Record<string, string>;
+  /**
+   * Hard cap on the poll for THIS report; defaults to the poller's 30 minutes.
+   *
+   * pollReportUntilDone has always accepted this and nothing ever passed it, so
+   * every caller silently took 30 minutes. A caller running under a wall-clock
+   * budget needs to say "you have 4 minutes left, not 30", which is the gap
+   * that let the 2026-08-13 SQP run overrun its budget by half an hour.
+   */
+  maxWaitMs?: number;
 }
 
 export interface ReportResult {
@@ -160,7 +169,7 @@ export async function runReport(client: SpApiClient, opts: RunReportOpts): Promi
   });
 
   const reportId = create.payload.reportId;
-  const meta = await pollReportUntilDone(client, { reportId, reportType: opts.reportType });
+  const meta = await pollReportUntilDone(client, { reportId, reportType: opts.reportType, ...(opts.maxWaitMs === undefined ? {} : { maxWaitMs: opts.maxWaitMs }) });
 
   if (!meta.reportDocumentId) {
     throw new Error(`Report ${reportId} reached DONE but has no reportDocumentId`);
@@ -211,7 +220,7 @@ export async function downloadReportToFile(
   });
 
   const reportId = create.payload.reportId;
-  const meta = await pollReportUntilDone(client, { reportId, reportType: opts.reportType });
+  const meta = await pollReportUntilDone(client, { reportId, reportType: opts.reportType, ...(opts.maxWaitMs === undefined ? {} : { maxWaitMs: opts.maxWaitMs }) });
 
   if (!meta.reportDocumentId) {
     throw new Error(`Report ${reportId} reached DONE but has no reportDocumentId`);
@@ -273,7 +282,7 @@ export async function streamReport(client: SpApiClient, opts: RunReportOpts): Pr
   });
 
   const reportId = create.payload.reportId;
-  const meta = await pollReportUntilDone(client, { reportId, reportType: opts.reportType });
+  const meta = await pollReportUntilDone(client, { reportId, reportType: opts.reportType, ...(opts.maxWaitMs === undefined ? {} : { maxWaitMs: opts.maxWaitMs }) });
 
   if (!meta.reportDocumentId) {
     throw new Error(`Report ${reportId} reached DONE but has no reportDocumentId`);

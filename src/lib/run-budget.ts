@@ -109,6 +109,43 @@ export function checkRunBudget(input: BudgetCheckInput): BudgetCheckResult {
 }
 
 /**
+ * Milliseconds of budget left, or null when there is no budget.
+ *
+ * checkRunBudget answers "may I start another unit". This answers "how long
+ * may the thing I am about to start take", which is a different question and
+ * the one the 2026-08-13 SQP run needed and could not ask.
+ *
+ * That run showed a between-units check is not enough on its own. The na leg
+ * started at 13:28 with a 300-minute budget, so its deadline was 18:28. It
+ * opened new SQP reports at 18:32 and 18:49 and was still polling one when the
+ * 330-minute job backstop killed it at 18:58. Nothing was broken: the last
+ * budget check passed at a unit boundary before 18:28, and the ten tasks inside
+ * that unit then ran unconditionally, each entitled to a 30-minute report poll.
+ * A budget only holds if the work inside a unit can see the deadline too.
+ */
+export function remainingBudgetMs(input: {
+  startedAtMs: number;
+  nowMs: number;
+  maxMinutes: number | null;
+}): number | null {
+  if (input.maxMinutes === null) return null;
+  return Math.max(0, input.maxMinutes * 60_000 - (input.nowMs - input.startedAtMs));
+}
+
+/**
+ * How long a single blocking call may wait, given the budget left.
+ *
+ * Never longer than the caller's own cap, and never past the deadline. Returns
+ * 0 when the budget is gone, which callers must treat as "do not start", not as
+ * "wait forever": a 0 handed to a poller that reads it as "no limit" is how
+ * this class of bug comes back.
+ */
+export function clampWaitToBudget(defaultWaitMs: number, remainingMs: number | null): number {
+  if (remainingMs === null) return defaultWaitMs;
+  return Math.max(0, Math.min(defaultWaitMs, remainingMs));
+}
+
+/**
  * Status for the meta.sync_run row on the non-throwing path.
  *
  * A run that stopped itself on the budget has left work behind, so it is

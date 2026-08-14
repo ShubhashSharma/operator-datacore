@@ -149,6 +149,12 @@ export interface IngestSqpPeriodOptions {
   periodType: SqpPeriodType;
   periodStart: Date;        // inclusive, aligned to period boundary
   periodEnd: Date;          // inclusive (23:59:59 at the call site)
+  /**
+   * Cap on the report poll for this one tuple. Omitted means the poller's
+   * 30-minute default. A budgeted caller passes what is actually left, so a
+   * single stuck report cannot outlive the run's deadline.
+   */
+  maxWaitMs?: number;
 }
 
 /**
@@ -186,6 +192,7 @@ export async function ingestSqpPeriod(opts: IngestSqpPeriodOptions): Promise<{
           reportPeriod: opts.periodType,
           asin: opts.asin,
         },
+        ...(opts.maxWaitMs === undefined ? {} : { maxWaitMs: opts.maxWaitMs }),
       }, tmpPath);
     } catch (err) {
       // FATAL / CANCELLED for SQP empirically means: no data for this
@@ -458,6 +465,18 @@ export interface BackfillSqpOptions {
   delayMs?: number;
   /** Set of `${periodType}|${periodStartYYYY-MM-DD}|${marketplaceId}|${asin}` keys to skip. */
   existingKeys?: Set<string>;
+  /**
+   * Epoch ms the run must not work past. Omitted means no deadline.
+   *
+   * The CLI already refuses to START a unit once its budget is gone, but a unit
+   * is ten tuples and each is entitled to a 30-minute report poll, so the check
+   * between units cannot bound what happens inside one. On 2026-08-13 the na
+   * leg opened new reports 4 and 21 minutes after its budget expired and was
+   * killed by the job backstop still polling. Passing the deadline down means
+   * the task loop can stop at a task boundary, and each poll can be capped at
+   * what is genuinely left rather than at a flat half hour.
+   */
+  deadlineMs?: number;
   onProgress?: (info: {
     periodStart: string;
     periodEnd: string;
@@ -478,6 +497,10 @@ export async function backfillSqp(opts: BackfillSqpOptions): Promise<{
   tasksFailed: number;        // tasks that errored (e.g. report-queue timeout) AND failed the one retry
   totalRows: number;
   pg: PgClient;
+  /** True when the deadline stopped this call before its task list was done. */
+  budgetExhausted: boolean;
+  /** Tasks never started because the deadline arrived first. */
+  tasksUnstarted: number;
 }> {
   const requestedDelay = opts.delayMs ?? SQP_MIN_DELAY_MS;
   const effectiveDelay = Math.max(requestedDelay, SQP_MIN_DELAY_MS);
@@ -507,7 +530,7 @@ export async function backfillSqp(opts: BackfillSqpOptions): Promise<{
   const tasksSkipped = allTasks.length - tasks.length;
 
   if (tasks.length === 0) {
-    return { periodCount: periods.length, asinCount: opts.asins.length, tasksRun: 0, tasksSkipped, tasksNoData: 0, tasksFailed: 0, totalRows: 0, pg: opts.pg };
+    return { periodCount: periods.length, asinCount: opts.asins.length, tasksRun: 0, tasksSkipped, tasksNoData: 0, tasksFailed: 0, totalRows: 0, pg: opts.pg, budgetExhausted: false, tasksUnstarted: 0 };
   }
 
   let activePg: PgClient = opts.pg;
@@ -516,7 +539,11 @@ export async function backfillSqp(opts: BackfillSqpOptions): Promise<{
   let tasksNoData = 0;
   const failures: Task[] = [];
 
-  const runTask = async (t: Task, period: { start: Date; end: Date }): Promise<number> => {
+  const runTask = async (
+    t: Task,
+    period: { start: Date; end: Date },
+    budgetMs: number | null,
+  ): Promise<number> => {
     const { rowsUpserted, skipped } = await ingestSqpPeriod({
       spClient: opts.spClient,
       pg: activePg,
@@ -527,6 +554,10 @@ export async function backfillSqp(opts: BackfillSqpOptions): Promise<{
       periodType: opts.periodType,
       periodStart: period.start,
       periodEnd: period.end,
+      // Only ever tightens the poller's own 30-minute cap. A report that cannot
+      // finish inside the budget left is not going to be waited out; it throws,
+      // gets logged, and a later --skip-existing run picks the tuple up.
+      ...(budgetMs === null ? {} : { maxWaitMs: budgetMs }),
     });
     totalRows += rowsUpserted;
     if (skipped) tasksNoData++;
@@ -538,18 +569,45 @@ export async function backfillSqp(opts: BackfillSqpOptions): Promise<{
   // poll/download time toward the gap. See remainingSpacingMs.
   let lastTaskStartAt = 0;
 
-  for (const t of tasks) {
+  // Budget left for the whole run, or null when there is no deadline. Two jobs:
+  // decide whether another task may start at all, and cap the poll of the one
+  // that does. Both are needed. Stopping between tasks without capping the poll
+  // still lets the last task run 30 minutes past the deadline, which on a
+  // 300-minute budget inside a 330-minute job is the whole margin.
+  const budgetLeft = (): number | null =>
+    opts.deadlineMs === undefined ? null : Math.max(0, opts.deadlineMs - Date.now());
+
+  let budgetExhausted = false;
+  let tasksUnstarted = 0;
+
+  for (let ti = 0; ti < tasks.length; ti++) {
+    const t = tasks[ti]!;
     const period = periods.find((p) => p.start.toISOString().slice(0, 10) === t.periodStartIso)!;
+
+    // Checked before the pacing sleep as well as before the call: waiting a
+    // minute to start work that is already out of time helps nobody.
+    if (budgetLeft() === 0) {
+      budgetExhausted = true;
+      tasksUnstarted = tasks.length - ti;
+      console.warn(
+        `[sqp] deadline reached with ${tasksUnstarted} task(s) unstarted — stopping cleanly. ` +
+        `Everything already pulled is committed; re-run with --skip-existing to take the rest.`,
+      );
+      break;
+    }
 
     const wait = remainingSpacingMs(lastTaskStartAt, Date.now(), effectiveDelay);
     if (wait > 0) {
-      activePg = await sleepWithKeepalive(wait, activePg);
+      // Never sleep past the deadline. Otherwise the pacing gap alone (60s)
+      // can carry the run over, and it would then wake only to stop.
+      const cappedWait = Math.min(wait, budgetLeft() ?? wait);
+      if (cappedWait > 0) activePg = await sleepWithKeepalive(cappedWait, activePg);
     }
     lastTaskStartAt = Date.now();
 
     let rowsUpserted = 0;
     try {
-      rowsUpserted = await runTask(t, period);
+      rowsUpserted = await runTask(t, period, budgetLeft());
     } catch (err) {
       // A single slow/queued report (e.g. an SQP IN_QUEUE timeout) must NOT abort
       // the whole multi-hour backfill. Log it, queue it for one end-of-run retry,
@@ -576,17 +634,39 @@ export async function backfillSqp(opts: BackfillSqpOptions): Promise<{
   // report-queue backlog). Still-failing tasks are reported, not thrown;
   // --skip-existing means a later re-run will pick them up too.
   let tasksFailed = 0;
-  if (failures.length > 0) {
+  if (failures.length > 0 && budgetLeft() === 0) {
+    // The retry pass is a nicety, not a duty: every failure here is recoverable
+    // by the next --skip-existing run. Spending budget we do not have on it is
+    // how a run gets killed instead of stopping, and a killed run leaves its
+    // sync_run row at 'running' for the reaper, which is the hole this whole
+    // budget exists to close.
+    tasksFailed = failures.length;
+    console.warn(
+      `[sqp] deadline reached; skipping the retry pass for ${failures.length} failed task(s). ` +
+      `Re-run with --skip-existing to pick them up.`,
+    );
+    budgetExhausted = true;
+  } else if (failures.length > 0) {
     console.warn(`[sqp] retrying ${failures.length} failed task(s) once...`);
-    for (const t of [...failures]) {
+    for (let fi = 0; fi < failures.length; fi++) {
+      const t = failures[fi]!;
+      if (budgetLeft() === 0) {
+        // Same reasoning mid-pass: stop retrying rather than be killed doing it.
+        const notRetried = failures.length - fi;
+        tasksFailed += notRetried;
+        console.warn(`[sqp] deadline reached during the retry pass; ${notRetried} not retried.`);
+        budgetExhausted = true;
+        break;
+      }
       const period = periods.find((p) => p.start.toISOString().slice(0, 10) === t.periodStartIso)!;
       const wait = remainingSpacingMs(lastTaskStartAt, Date.now(), effectiveDelay);
       if (wait > 0) {
-        activePg = await sleepWithKeepalive(wait, activePg);
+        const cappedWait = Math.min(wait, budgetLeft() ?? wait);
+        if (cappedWait > 0) activePg = await sleepWithKeepalive(cappedWait, activePg);
       }
       lastTaskStartAt = Date.now();
       try {
-        await runTask(t, period);
+        await runTask(t, period, budgetLeft());
       } catch (err) {
         tasksFailed++;
         console.warn(`[sqp] retry STILL FAILED (${t.periodStartIso} ${t.marketplaceId} ${t.asin}): ${(err as Error).message}`);
@@ -597,12 +677,16 @@ export async function backfillSqp(opts: BackfillSqpOptions): Promise<{
   return {
     periodCount: periods.length,
     asinCount: opts.asins.length,
-    tasksRun: tasks.length,
+    // Tasks actually attempted. Counting the whole list here would tell a
+    // budget-stopped run it made calls it never made.
+    tasksRun: tasks.length - tasksUnstarted,
     tasksSkipped,
     tasksNoData,
     tasksFailed,
     totalRows,
     pg: activePg,
+    budgetExhausted,
+    tasksUnstarted,
   };
 }
 
