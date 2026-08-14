@@ -20,8 +20,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX ads_ad_group_names_pkey ON brain.ads_ad_group_names USING btree (ad_group_id)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.ads_campaign_history_imported": {
       "columns": [
@@ -77,8 +79,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX ads_campaign_names_pkey ON brain.ads_campaign_names USING btree (campaign_id)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.ads_sb_daily": {
       "columns": [
@@ -691,8 +695,10 @@
         "CREATE INDEX idx_fba_inventory_age_mkt_date ON brain.fba_inventory_age USING btree (marketplace_id, snapshot_date DESC)",
         "CREATE UNIQUE INDEX fba_inventory_age_pkey ON brain.fba_inventory_age USING btree (snapshot_date, marketplace_id, fnsku)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.fba_inventory_snapshot": {
       "columns": [
@@ -752,8 +758,10 @@
         "CREATE INDEX idx_fba_item_dimensions_asin ON brain.fba_item_dimensions USING btree (asin) WHERE (asin IS NOT NULL)",
         "CREATE UNIQUE INDEX fba_item_dimensions_pkey ON brain.fba_item_dimensions USING btree (marketplace_id, fnsku)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.fba_ledger_summary_daily": {
       "columns": [
@@ -926,8 +934,10 @@
         "CREATE INDEX idx_fba_storage_fees_mkt_month ON brain.fba_storage_fees USING btree (marketplace_id, charge_month DESC)",
         "CREATE UNIQUE INDEX fba_storage_fees_pkey ON brain.fba_storage_fees USING btree (charge_month, marketplace_id, fnsku, fulfillment_center, fee_type)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.financial_events": {
       "columns": [
@@ -1046,8 +1056,10 @@
         "CREATE INDEX idx_hts_base_rate_hs ON brain.hts_base_rate USING btree (hs10)",
         "CREATE UNIQUE INDEX hts_base_rate_pkey ON brain.hts_base_rate USING btree (hs10, effective_from)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.inbound_freight_rate": {
       "columns": [
@@ -1065,8 +1077,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX inbound_freight_rate_pkey ON brain.inbound_freight_rate USING btree (marketplace_id)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.inventory_ledger_detail": {
       "columns": [
@@ -1700,8 +1714,10 @@
         "CREATE UNIQUE INDEX sku_duty_layer_pkey ON brain.sku_duty_layer USING btree (layer_id)",
         "CREATE UNIQUE INDEX sku_duty_layer_source_po_line_id_key ON brain.sku_duty_layer USING btree (source_po_line_id)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.sku_landed_cost": {
       "columns": [
@@ -1863,8 +1879,10 @@
         "CREATE INDEX idx_tariff_overlay_lookup ON brain.tariff_overlay USING btree (origin_country, hs_prefix)",
         "CREATE UNIQUE INDEX tariff_overlay_pkey ON brain.tariff_overlay USING btree (programme, origin_country, hs_prefix, effective_from)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.tiktok_ads_daily": {
       "columns": [
@@ -2012,8 +2030,10 @@
       "indexes": [
         "CREATE UNIQUE INDEX us_import_duty_rate_pkey ON brain.us_import_duty_rate USING btree (hs_code, effective_from)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "brain.warehouse_inventory_snapshot": {
       "columns": [
@@ -2403,8 +2423,10 @@
         "CREATE INDEX idx_report_fatal_marker_by_object_market ON meta.report_fatal_marker USING btree (object, marketplace_id)",
         "CREATE UNIQUE INDEX report_fatal_marker_pkey ON meta.report_fatal_marker USING btree (object, marketplace_id, asin, period_type, period_start)"
       ],
-      "policies": [],
-      "rlsEnabled": false
+      "policies": [
+        "operator_readwrite_all"
+      ],
+      "rlsEnabled": true
     },
     "meta.sync_cadence": {
       "columns": [
@@ -2952,7 +2974,7 @@
     "analytics.trade_payables": "WITH cfg AS ( SELECT config.reporting_currency FROM meta.config WHERE config.id = 1 ), po AS ( SELECT p.po_id, p.po_number, p.supplier_id, p.status, p.payment_status, p.currency, p.expected_arrival_date, COALESCE(p.total_value, 0::numeric) - CASE WHEN p.deposit_paid_at IS NOT NULL THEN COALESCE(p.deposit_amount, 0::numeric) ELSE 0::numeric END - CASE WHEN p.balance_paid_at IS NOT NULL THEN COALESCE(p.balance_amount, 0::numeric) ELSE 0::numeric END AS outstanding_native FROM brain.purchase_orders p WHERE p.status <> 'cancelled'::text AND p.payment_status <> 'paid_in_full'::text ) SELECT po.po_id, po.po_number, po.supplier_id, s.name AS supplier_name, po.status, po.payment_status, po.currency, po.outstanding_native, po.outstanding_native * analytics.fx_lookup(CURRENT_DATE, po.currency, cfg.reporting_currency) AS outstanding_reporting, po.expected_arrival_date, cfg.reporting_currency FROM po JOIN brain.supplier_master s ON s.supplier_id = po.supplier_id CROSS JOIN cfg;",
     "analytics.us_tariff_exposure": "SELECT p.asin, p.brand, p.units_settled, p.revenue_ex_vat, p.import_duty AS import_duty_gbp_30d, p.import_duty_pct, p.duty_source, d.hs_code_us, round(p.import_duty * (p.import_duty_pct + 0.10) / NULLIF(p.import_duty_pct, 0::numeric), 2) AS import_duty_at_plus_10pp, p.cm3, p.cm3_margin_pct FROM analytics.product_profitability_30d p LEFT JOIN analytics.sku_us_duty d ON d.asin = p.asin WHERE p.marketplace_id = 'ATVPDKIKX0DER'::text AND p.revenue_ex_vat > 0::numeric ORDER BY p.import_duty DESC;",
     "brain.po_committed_inventory": "SELECT COALESCE(l.asin, sm.asin) AS asin, l.serves_region, sum( CASE WHEN p.status = ANY (ARRAY['placed'::text, 'confirmed'::text, 'in_production'::text]) THEN GREATEST(l.qty_ordered - l.qty_received, 0) ELSE 0 END) AS committed_clean_units, sum( CASE WHEN p.status = ANY (ARRAY['shipped'::text, 'at_destination'::text]) THEN GREATEST(l.qty_ordered - l.qty_received, 0) ELSE 0 END) AS committed_in_transit_units, count(DISTINCT p.po_id) AS open_po_count, min(p.expected_arrival_date) AS earliest_expected_arrival FROM brain.purchase_order_lines l JOIN brain.purchase_orders p ON p.po_id = l.po_id LEFT JOIN brain.sku_master sm ON sm.ean = l.ean WHERE l.line_type = 'product'::text AND (p.status = ANY (ARRAY['placed'::text, 'confirmed'::text, 'in_production'::text, 'shipped'::text, 'at_destination'::text])) AND (l.line_status = ANY (ARRAY['open'::text, 'partial'::text])) GROUP BY (COALESCE(l.asin, sm.asin)), l.serves_region;",
-    "brain.refund_events": "SELECT fe.event_id, fe.marketplace_id, fe.event_type, fe.event_subtype, fe.posted_date, fe.amazon_order_id, fe.seller_order_id, fe.sku, fe.asin, fe.amount, fe.direction, fe.original_amount, fe.currency_code, fe.fee_description, fe.event_hash, fe.raw_id, fe.ingested_at, o.purchase_date AS original_purchase_date FROM analytics.financial_events_attributed fe LEFT JOIN brain.orders o ON o.amazon_order_id = fe.amazon_order_id AND o.marketplace_id = fe.marketplace_id WHERE fe.event_type = ANY (ARRAY['RefundEvent'::text, 'GuaranteeClaimEvent'::text, 'ChargebackEvent'::text]);",
+    "brain.refund_events": "SELECT fe.event_id, fe.marketplace_id, fe.event_type, fe.event_subtype, fe.posted_date, fe.amazon_order_id, fe.seller_order_id, fe.sku, fe.asin, fe.amount, fe.direction, fe.original_amount, fe.currency_code, fe.fee_description, fe.event_hash, fe.raw_id, fe.ingested_at, fe.posted_date_estimated, o.purchase_date AS original_purchase_date FROM brain.financial_events fe LEFT JOIN brain.orders o ON o.amazon_order_id = fe.amazon_order_id AND o.marketplace_id = fe.marketplace_id WHERE fe.event_type = ANY (ARRAY['RefundEvent'::text, 'GuaranteeClaimEvent'::text, 'ChargebackEvent'::text]);",
     "brain.sku_effective_terms": "SELECT sm.sku_master_id, sm.asin, sm.seller_sku, sm.ean, sm.brand, sm.status AS sku_status, sm.parent_asin, sm.cogs_landed, sm.cogs_currency, sm.fba_fee, sm.launched, sm.marketplace, COALESCE(sm.moq, sup.moq) AS effective_moq, COALESCE(sm.lead_time_days, sup.lead_time_days) AS effective_lead_time_days, sup.supplier_id, sup.name AS supplier_name, sup.country AS supplier_country, sup.city AS supplier_city, sup.payment_terms, sup.incoterms, sup.currency AS supplier_invoice_currency, sup.status AS supplier_status FROM brain.sku_master sm LEFT JOIN brain.supplier_master sup ON sup.supplier_id = sm.supplier_id;",
     "meta.sync_freshness": "WITH per_object AS ( SELECT sync_run.object, sync_run.source, max(sync_run.finished_at) FILTER (WHERE sync_run.status = 'success'::text) AS last_success_at, max(sync_run.started_at) AS last_run_started_at, (array_agg(sync_run.status ORDER BY sync_run.started_at DESC NULLS LAST))[1] AS last_run_status, count(*) FILTER (WHERE sync_run.status = 'failed'::text AND sync_run.started_at > (now() - '24:00:00'::interval)) AS failures_last_24h, count(*) FILTER (WHERE sync_run.status = 'success'::text AND sync_run.started_at > (now() - '7 days'::interval)) AS successes_last_7d FROM meta.sync_run WHERE sync_run.object IS NOT NULL GROUP BY sync_run.object, sync_run.source ) SELECT p.object, p.source, p.last_success_at, p.last_run_started_at, p.last_run_status, p.failures_last_24h, p.successes_last_7d, c.expected_max_hours AS expected_max_hours_since_success, round(EXTRACT(epoch FROM now() - p.last_success_at) / 3600.0, 1) AS hours_since_last_success FROM per_object p LEFT JOIN meta.sync_cadence c ON c.object = p.object ORDER BY p.object, p.source;"
   },
