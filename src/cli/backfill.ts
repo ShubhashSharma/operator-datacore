@@ -42,6 +42,7 @@ interface ParsedArgs {
   skipExisting: boolean;
   retryCancelled: boolean;
   newestFirst: boolean;
+  trafficRecheckDays: number;
 }
 
 function parseCliArgs(): ParsedArgs {
@@ -64,6 +65,9 @@ function parseCliArgs(): ParsedArgs {
       // meta.report_fatal_marker instead of skipping them (e.g. to recheck a
       // day whose data may have since landed). Off by default.
       'retry-cancelled': { type: 'boolean', default: false },
+      // How recent a trafficless day has to be for --skip-existing to re-open
+      // it. See loadExistingKeys. 0 restores the old presence-only behaviour.
+      'traffic-recheck-days': { type: 'string', default: '30' },
       // Process the day worklist newest-first (recent months before deep
       // history). Matters under the 1-report/15-min throttle: forecasting
       // reads the recent window, so land it first. Off by default.
@@ -97,6 +101,7 @@ function parseCliArgs(): ParsedArgs {
     skipExisting: values['skip-existing'] ?? false,
     retryCancelled: values['retry-cancelled'] ?? false,
     newestFirst: values['newest-first'] ?? false,
+    trafficRecheckDays: Math.max(0, Number(values['traffic-recheck-days'] ?? '30') || 0),
   };
 }
 
@@ -106,6 +111,7 @@ async function loadExistingKeys(
   fromDate: Date,
   toDate: Date,
   includeCancelledMarkers: boolean,
+  trafficRecheckDays: number,
 ): Promise<Set<string>> {
   // Cast metric_date to text in SQL so node-postgres never parses it through
   // its DATE → JS Date converter. That converter builds the Date at LOCAL
@@ -113,12 +119,45 @@ async function loadExistingKeys(
   // any non-UTC timezone (BST = -1 day, UTC+1 = -1 day, etc.). The text cast
   // bypasses the trap entirely; the comparison is now string-vs-string with
   // the day-based task keys built in UTC below.
+  //
+  // "Present" is not the same as "complete", which is what this used to assume.
+  //
+  // Amazon publishes the ordered half of Sales and Traffic before the traffic
+  // half. A day pulled too early lands its ordered ASINs with sessions and
+  // page_views at 0, and the rows are real rows, so a presence-only skip set
+  // marked that day done forever. Measured on 2026-08-15: 34 of the last 105
+  // US days carried orders and zero sessions (32.4 per cent), against 5 of 105
+  // for UK. The asymmetry is the clock. The daily job runs at 15:00 UTC, so a
+  // US day closing at 07:00 UTC is 8 hours old when it is asked for and a UK
+  // day is 16. One run on 2026-08-10 settles it: 2026-08-07 came back with 125
+  // rows and 1,948 sessions at T+3, and 2026-08-08 came back with 42 rows and
+  // 0 sessions at T+2, same run, same credentials.
+  //
+  // So a day is skippable when it has traffic, or when it has no activity at
+  // all (a genuinely dead day gains nothing from re-asking), or when it is
+  // older than the recheck window. A day with orders, no sessions, and a
+  // recent date is re-opened, and the caller's own window bounds the cost:
+  // daily-sync runs T-3 to T-1, so a day emptied at T+2 is re-asked at T+3,
+  // which is exactly when the traffic half is there.
+  //
+  // The window matters because Amazon does not backfill traffic indefinitely.
+  // Without it, a 24-month --skip-existing backfill would re-ask every dead
+  // day in two years of history, once per run, forever.
   const { rows } = await pg.query<{ marketplace_id: string; metric_date: string }>(
-    `SELECT DISTINCT marketplace_id, to_char(metric_date, 'YYYY-MM-DD') AS metric_date
+    `SELECT marketplace_id, to_char(metric_date, 'YYYY-MM-DD') AS metric_date
        FROM brain.sales_traffic_daily
       WHERE marketplace_id = ANY($1)
-        AND metric_date BETWEEN $2 AND $3`,
-    [marketplaceIds, fromDate.toISOString().slice(0, 10), toDate.toISOString().slice(0, 10)],
+        AND metric_date BETWEEN $2 AND $3
+      GROUP BY marketplace_id, metric_date
+     HAVING coalesce(sum(sessions), 0) > 0
+         OR coalesce(sum(units_ordered), 0) = 0
+         OR metric_date < current_date - ($4::int)`,
+    [
+      marketplaceIds,
+      fromDate.toISOString().slice(0, 10),
+      toDate.toISOString().slice(0, 10),
+      trafficRecheckDays,
+    ],
   );
   const keys = new Set<string>();
   for (const r of rows) {
@@ -145,6 +184,43 @@ async function loadExistingKeys(
     }
   }
   return keys;
+}
+
+/**
+ * How many (marketplace, day) pairs are present with orders but no sessions,
+ * inside the recheck window. These are the pairs loadExistingKeys deliberately
+ * leaves out of the skip set.
+ *
+ * Counted separately rather than inferred from the skip set size, because the
+ * skip set also carries no-data markers from meta.report_fatal_marker and the
+ * two would be indistinguishable in a subtraction.
+ */
+async function countTrafficlessDays(
+  pg: import('pg').Client,
+  marketplaceIds: string[],
+  fromDate: Date,
+  toDate: Date,
+  trafficRecheckDays: number,
+): Promise<number> {
+  const { rows } = await pg.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM (
+        SELECT marketplace_id, metric_date
+          FROM brain.sales_traffic_daily
+         WHERE marketplace_id = ANY($1)
+           AND metric_date BETWEEN $2 AND $3
+           AND metric_date >= current_date - ($4::int)
+         GROUP BY marketplace_id, metric_date
+        HAVING coalesce(sum(sessions), 0) = 0
+           AND coalesce(sum(units_ordered), 0) > 0
+     ) t`,
+    [
+      marketplaceIds,
+      fromDate.toISOString().slice(0, 10),
+      toDate.toISOString().slice(0, 10),
+      trafficRecheckDays,
+    ],
+  );
+  return Number(rows[0]?.n ?? '0');
 }
 
 async function main(): Promise<void> {
@@ -238,8 +314,25 @@ async function main(): Promise<void> {
     // 3. Optionally load already-ingested (marketplace, day) keys to skip
     let existingKeys: Set<string> | undefined;
     if (args.skipExisting) {
-      existingKeys = await loadExistingKeys(pg, marketplaceIds, fromDate, toDate, !args.retryCancelled);
-      console.log(`  Skip set:      ${existingKeys.size} (marketplace, day) pairs already present or marked no-data`);
+      existingKeys = await loadExistingKeys(
+        pg,
+        marketplaceIds,
+        fromDate,
+        toDate,
+        !args.retryCancelled,
+        args.trafficRecheckDays,
+      );
+      console.log(`  Skip set:      ${existingKeys.size} (marketplace, day) pairs already complete or marked no-data`);
+      // Days that are in the lake but carry orders with no sessions, inside the
+      // recheck window. They are deliberately absent from the skip set, and
+      // saying so is the difference between a self-healing feed and a quiet one.
+      const reopened = await countTrafficlessDays(pg, marketplaceIds, fromDate, toDate, args.trafficRecheckDays);
+      if (reopened > 0) {
+        console.log(
+          `  Re-opening:    ${reopened} (marketplace, day) pair(s) present with orders but no sessions ` +
+            `(within --traffic-recheck-days ${args.trafficRecheckDays})`,
+        );
+      }
       console.log('');
     }
 
