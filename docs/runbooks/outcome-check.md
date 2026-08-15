@@ -1,55 +1,59 @@
-# Runbook — outcome-check (close the verify loop)
+# Runbook — outcome-check (moved)
 
-**What it is.** The last rung of the propose → approve → ship → **verify** loop. Skills draft
-recommendations; the operator logs them to `ops.decision_log` at sign-off and sets `shipped_at`
-when the action goes live; this CLI later records what happened to the SKU.
+**The CLI this runbook described has been deleted from this repository.** It now lives in the
+command centre, at `apps/command-center/scripts/outcome-check.ts` in the RW-AI-OS superproject:
 
-**CLI:** `npm run outcome-check` · **Schedule:** `outcome-check-weekly.yml`, Mondays 05:15 UTC · **Writes:** `ops.decision_log.outcome_status / outcome_note / outcome_checked_at`
+```bash
+cd apps/command-center
+npm run outcome-check              # print the verdicts, write nothing
+npm run outcome-check -- --write   # write outcome_status / outcome_note / outcome_checked_at
+```
 
-## What it measures (and what it does NOT)
+## Why there is only one
 
-For each decision shipped ≥ `--min-age-days` (default 21) ago whose `outcome_status='pending'`, it
-compares a pre-ship window against a post-ship window (default 14 days each) around `shipped_at`:
+Two programs were writing `ops.decision_log.outcome_status`, `outcome_note` and
+`outcome_checked_at`. This one used 14-day windows and a 21-day minimum age; the command
+centre's uses 28-day windows and a 35-day maturation window, and both only touch rows whose
+outcome is still `pending`. Whichever ran first would take the row, flip it off `pending`, and
+the other would skip it for ever. The verdict is written once and never revised, so the number
+on the dashboard would have depended on which cron fired first that week. One writer, one set of
+thresholds, one answer.
 
-- **Universal signal:** units + revenue from `brain.sales_traffic_daily` for the decision's `(asin, marketplace_id)`.
-- **ppc-audit decisions also:** ACoS from `analytics.ads_per_asin_daily` (the metric that skill targets — a fall is the intended direction). When ACoS is readable it drives the verdict; otherwise revenue does.
+The command centre's version was kept because that is where the decisions are recorded and where
+the verdicts are read back. `.github/workflows/outcome-check-weekly.yml` has gone with it; the
+replacement is `.github/workflows/command-center-outcome-check.yml` in the superproject.
 
-Verdict: `improved` / `no_change` / `worsened` on a ±10% band, or `n/a` if there's no pre-window
-data (new SKU / gap) or no ASIN on the row.
-
-> **This is observed movement, not causal attribution.** Season, price, stock and competitors all
-> move too. The `outcome_note` carries the raw pre→post numbers so a human reads the verdict as
-> "what happened after", not "what the recommendation caused". Contribution (CM3) is deliberately
-> not used — `product_profitability_30d` is a current-state 30-day snapshot with no history, so a
-> pre/post CM3 read is impossible; units/revenue/ACoS have true daily history.
-
-## Operator flow that feeds it
+## The operator flow is unchanged, and still matters
 
 1. A skill (restock-memo, price-test, scale-audit, ppc-audit) drafts an action and emits an
-   INSERT-ready `ops.decision_log` snippet.
-2. At sign-off you run the INSERT (skill never writes to the lake). Row starts `outcome_status='pending'`.
-3. When the action actually goes live, set `decision='accepted'` and `shipped_at=now()`.
-4. ~3 weeks later this job measures and fills `outcome_*`. Read the results:
+   INSERT-ready `ops.decision_log` snippet. The command centre's Accept button writes the same
+   table.
+2. At sign-off the row is inserted with `outcome_status` unset (or `pending`).
+3. **When the action actually goes live, set `shipped_at = now()`.** This is the step that still
+   needs a human. The checker measures around `shipped_at` where it is set and falls back to
+   `decided_at` where it is not, and says which basis it used, because the gap between agreeing
+   to an action and doing it is time in which nothing had changed.
+4. Read the results:
    ```sql
    SELECT skill, asin, subject, outcome_status, outcome_note, outcome_checked_at
-     FROM ops.decision_log WHERE outcome_status <> 'pending' ORDER BY outcome_checked_at DESC;
+     FROM ops.decision_log WHERE outcome_status IS DISTINCT FROM 'pending'
+     ORDER BY outcome_checked_at DESC;
    ```
 
-## Flags
+## What still lives in this repository
 
-- `--window-days=14` — pre/post window length.
-- `--min-age-days=21` — how long after shipping before a decision is measurable (must be ≥ window).
-- `--dry-run` — print verdicts, write nothing.
+- `supabase/migrations/0052_skill_support_layer.sql` — the table, its `outcome_status` CHECK
+  constraint (`pending` / `improved` / `no_change` / `worsened` / `n/a`) and the partial index
+  `idx_decision_log_outcome_pending` on `(shipped_at) WHERE outcome_status = 'pending' AND
+  shipped_at IS NOT NULL`. Its comments still say "the outcome-check CLI"; they now mean the
+  command centre's.
+- `analytics.system_health` — its `decisions_awaiting_outcome` signal counts decisions shipped
+  over 21 days ago whose outcome is still `pending`. Note the 21 days is this view's own number
+  and no longer matches the checker's 35-day maturation window, so the signal will flag rows the
+  checker has not yet reached. Worth reconciling.
 
-## Notes / gotchas
-
-- **Idempotent.** Only `pending` rows are touched; writing an outcome flips them off `pending`, so
-  re-runs are safe no-ops. A week with no due decisions prints "No decisions due" and exits 0.
-- **No rows yet is normal.** The loop only has data once real decisions are logged *and* shipped.
-  Until then the weekly run is a clean no-op — that's expected, not a failure.
-- **Compute CLI, no `sync_run`.** Follows the `forecast.ts` precedent (internal compute jobs skip
-  the `meta.sync_run` lifecycle — that's for external-source ingests; `meta.connection.source` is
-  constrained to Amazon/etc. and wouldn't accept an internal job).
-- **V2 candidates:** per-skill target metrics (e.g. cover-recovered-without-stockout for restock,
-  DiD for price-test), a summary line into the weekly digest / an Issue, and confidence weighting by
-  how clean the window was (no confounding price/promo change).
+**Observed movement, not causal attribution** — the framing this runbook carried is preserved in
+the replacement, in code and in the note written onto every row. Season, price, stock and
+competitors all move too. Contribution (CM3) is still deliberately not used:
+`product_profitability_30d` is a current-state 30-day snapshot with no history, so a pre/post CM3
+read is impossible; units, revenue and ACoS have true daily history.
