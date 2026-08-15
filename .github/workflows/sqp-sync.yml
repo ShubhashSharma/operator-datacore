@@ -199,13 +199,29 @@ jobs:
           fi
           [ -z "$TOPN" ] && TOPN="75"
 
-          # Pin each region to a single marketplace. SP_API_MARKETPLACE_IDS
+          # Pin each region to an explicit marketplace list. SP_API_MARKETPLACE_IDS
           # holds the whole EU set (UK, DE, FR, IT, ES, ...), so without this
           # the eu leg fans out across every EU marketplace and the worklist
           # (periods x marketplaces x ASINs) explodes past the job timeout
-          # before it ever reaches UK's newest period. UK and US are the
-          # marketplaces we report on; extend here if that changes.
-          if [ "${{ matrix.region }}" = "eu" ]; then MKT="UK"; else MKT="US"; fi
+          # before it ever reaches UK's newest period.
+          #
+          # DE joined the list on 2026-08-15. It was NOT a failed feed: this
+          # line read `MKT="UK"`, so the scheduled sweep had never asked for DE
+          # at all, and brain.search_query_performance held DE only up to
+          # 2026-04-30 from a hand-run backfill -- MONTH grain, no WEEK rows at
+          # any date. Three and a half months of silence from a job that was
+          # succeeding every week, which is the expensive kind of gap.
+          #
+          # Budget: the worklist is periods x marketplaces x ASINs at one call
+          # per 60s. --top-n is a ceiling, not a target, and DE resolves well
+          # under it -- 31 ASINs sold in the last 30 days against UK's much
+          # wider catalogue -- so a WEEK run costs UK's usual sweep plus about
+          # 31 calls per period. It fits the 300-minute budget; --skip-existing
+          # means a run that does not finish resumes rather than repeats.
+          #
+          # Adding FR, IT or ES here is the same one-word change, and each one
+          # costs another marketplace's worth of calls in the same budget.
+          if [ "${{ matrix.region }}" = "eu" ]; then MKT="UK,DE"; else MKT="US"; fi
 
           # Recovery mode. A period marked FATAL while it was still open is
           # blocked permanently, and only ignoring the markers can unblock it.
