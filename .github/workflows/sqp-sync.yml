@@ -63,6 +63,10 @@ on:
         description: "Ignore FATAL skip markers and re-ask Amazon. Use to recover a period that was marked while it was still open."
         type: boolean
         default: false
+      marketplaces:
+        description: "Override the marketplace list for this run, e.g. DE. Blank uses the leg default (eu: UK,DE / na: US). Use this to give one marketplace the whole budget."
+        type: string
+        default: ""
 
 # Keep the weekly WEEK run and the monthly MONTH run from cancelling each
 # other, and never cancel a pull mid-flight (a killed run wastes SP-API quota).
@@ -222,6 +226,27 @@ jobs:
           # Adding FR, IT or ES here is the same one-word change, and each one
           # costs another marketplace's worth of calls in the same budget.
           if [ "${{ matrix.region }}" = "eu" ]; then MKT="UK,DE"; else MKT="US"; fi
+
+          # A dispatch can hand one marketplace the whole budget. This is not a
+          # convenience, it is the only way DE gets loaded at all.
+          #
+          # The worklist is ordered period, then marketplace, then ASIN, and the
+          # budget stops the run wherever it happens to be. The first UK,DE run
+          # (2026-08-15, WEEK, 5 periods, top_n 75) spent all 300 minutes inside
+          # period 1 of 5 on UK ASINs 61-70 and exited with "budget exhausted,
+          # 632 remaining". DE was in scope and was never reached, and never
+          # would be: every re-run restarts at period 1 on UK, and --skip-existing
+          # only skips what actually landed.
+          #
+          # Real pacing, measured on that run: 68 calls in 300.1 minutes, about
+          # 4.4 minutes per call. That is not the documented 1 per 60s
+          # createReport quota; report generation and polling dominate it. Budget
+          # arithmetic that assumes 60s is out by roughly four times, so plan
+          # from 4.4 and check the "N call(s) made" line afterwards.
+          if [ -n "${{ github.event.inputs.marketplaces }}" ]; then
+            MKT="${{ github.event.inputs.marketplaces }}"
+            echo "::notice::marketplace override: $MKT (this leg's default is ignored)"
+          fi
 
           # Recovery mode. A period marked FATAL while it was still open is
           # blocked permanently, and only ignoring the markers can unblock it.
