@@ -1,0 +1,207 @@
+# ============================================================================
+# sqp-de-catchup.yml
+# Loads DE Search Query WEEK history, then stops asking Amazon for it.
+#
+# WHY THIS EXISTS, AND WHY IT IS TEMPORARY
+#
+# The EU leg of sqp-sync.yml pinned MKT="UK" until 2026-08-15, so DE had never
+# been swept: 17 MONTH periods ending 2026-04-30 from an old hand-run backfill,
+# and no WEEK rows at any date. #170 put DE in scope and that was not enough.
+# The worklist is ordered period, then marketplace, then ASIN, and the run stops
+# on its wall-clock budget wherever it has got to. The first UK,DE run spent all
+# 300 minutes inside period 1 of 5 on UK ASINs 61-70 and exited with "budget
+# exhausted, 632 remaining". DE was in scope the whole time and was never
+# reached, and re-running would not have helped: every run restarts at period 1
+# on UK.
+#
+# #173 added the marketplaces dispatch input so one marketplace can be given the
+# whole budget. This workflow is that dispatch on a timer, so DE finishes without
+# anyone remembering to press the button.
+#
+# HOW IT STOPS
+#
+# Every run first counts DE WEEK periods in brain.search_query_performance. At or
+# above TARGET_PERIODS it prints a notice and calls no SP-API at all, so the cron
+# costs about thirty seconds of Actions time and nothing else. It does not delete
+# itself: when the notice says DE is complete, DELETE THIS FILE. A workflow whose
+# job is done and which nobody removes is how a repository accumulates jobs no
+# one can explain.
+#
+# DEADLINE is the backstop. If DE has not converged by then, the run stops trying
+# and says so loudly rather than asking Amazon twice a day forever. Amazon may
+# simply not hold WEEK data for some of these periods, which is a real answer and
+# not something more retries will change.
+#
+# PACING, MEASURED NOT ASSUMED
+#
+# The 2026-08-15 run made 68 calls in 300.1 minutes, about 4.4 minutes per call,
+# against a documented createReport quota of one per 60 seconds. Report
+# generation and polling dominate. DE needs roughly 5 periods x 31 ASINs = 155
+# calls, so about 11 hours, so about three runs of this workflow.
+#
+# The schedule deliberately avoids Wednesday 06:00 UTC, when sqp-sync pulls its
+# weekly WEEK grain and can run for five hours. Two SQP jobs against SP-API at
+# once would throttle each other and waste the budget both are trying to spend.
+# ============================================================================
+
+name: sqp-de-catchup
+
+on:
+  schedule:
+    # 00:00 and 12:00 UTC. Each run can last five hours, so these occupy
+    # 00:00-05:00 and 12:00-17:00 and leave Wednesday's 06:00-11:00 weekly
+    # sqp-sync window clear.
+    - cron: "0 0,12 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run the pull even if DE already looks complete"
+        type: boolean
+        default: false
+
+# Never let two of these overlap, and never cancel one mid-flight: a killed run
+# wastes SP-API quota it has already spent waiting on report generation.
+concurrency:
+  group: sqp-de-catchup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The command centre SQP boards compare the latest period against the median
+  # of the prior four, so five is the point at which DE becomes usable there.
+  TARGET_PERIODS: "5"
+  # Stop trying after this date even if DE has not converged.
+  DEADLINE: "2026-09-05"
+
+jobs:
+  de-catchup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+          cache: "npm"
+      - run: npm ci
+
+      # Done in Node because pg is already installed and the runner image is not
+      # guaranteed to ship psql. Same pattern as migration-integrity.yml.
+      - name: Check DE coverage
+        id: check
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          node -e "
+          const pg = require('pg');
+          (async () => {
+            const c = new pg.Client({ connectionString: process.env.SUPABASE_DB_URL });
+            await c.connect();
+            const { rows } = await c.query(\`
+              SELECT count(DISTINCT period_start)::int AS periods,
+                     count(DISTINCT asin)::int         AS asins,
+                     count(*)::int                     AS rows,
+                     coalesce(to_char(max(period_start), 'YYYY-MM-DD'), 'none') AS latest
+                FROM brain.search_query_performance
+               WHERE marketplace_id = 'A1PA6795UKMFR9'
+                 AND period_type = 'WEEK'\`);
+            const r = rows[0];
+            console.log(\`DE WEEK coverage: \${r.periods} period(s), \${r.asins} ASIN(s), \${r.rows} row(s), latest \${r.latest}\`);
+            const fs = require('fs');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, \`periods=\${r.periods}\n\`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, \`latest=\${r.latest}\n\`);
+            await c.end();
+          })().catch(e => { console.error(e); process.exit(1); });
+          "
+
+      - name: Decide whether to pull
+        id: decide
+        run: |
+          PERIODS="${{ steps.check.outputs.periods }}"
+          TODAY=$(date -u +%F)
+
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            echo "::notice::force=true, pulling regardless of coverage."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$PERIODS" -ge "$TARGET_PERIODS" ]; then
+            echo "::notice::DE has $PERIODS WEEK period(s), target is $TARGET_PERIODS. Nothing to pull. This workflow has done its job: delete .github/workflows/sqp-de-catchup.yml."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "$TODAY" \> "$DEADLINE" ]; then
+            echo "::warning::DE stalled at $PERIODS of $TARGET_PERIODS WEEK period(s) and the $DEADLINE deadline has passed. Not asking Amazon again. Amazon may not hold WEEK data for these periods, which more retries will not change. Investigate or widen the deadline deliberately."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "DE has $PERIODS of $TARGET_PERIODS WEEK period(s). Pulling."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve EU credentials
+        id: creds
+        if: steps.decide.outputs.run == 'true'
+        env:
+          SP_API_REFRESH_TOKEN: ${{ secrets.SP_API_REFRESH_TOKEN }}
+          SP_API_EU_REFRESH_TOKEN: ${{ secrets.SP_API_EU_REFRESH_TOKEN }}
+        run: |
+          TOK="${SP_API_EU_REFRESH_TOKEN:-$SP_API_REFRESH_TOKEN}"
+          if [ -z "$TOK" ]; then
+            echo "::notice::No EU refresh token configured. Skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pull DE Search Query (WEEK)
+        if: steps.decide.outputs.run == 'true' && steps.creds.outputs.run == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SP_API_LWA_CLIENT_ID: ${{ secrets.SP_API_LWA_CLIENT_ID }}
+          SP_API_LWA_CLIENT_SECRET: ${{ secrets.SP_API_LWA_CLIENT_SECRET }}
+          SP_API_REFRESH_TOKEN: ${{ secrets.SP_API_REFRESH_TOKEN }}
+          SP_API_EU_REFRESH_TOKEN: ${{ secrets.SP_API_EU_REFRESH_TOKEN }}
+          SP_API_REGION: eu
+          SP_API_MARKETPLACE_IDS: ${{ secrets.SP_API_MARKETPLACE_IDS }}
+        run: |
+          # --skip-existing is what makes this resumable: each run takes the
+          # tuples the previous one did not reach, rather than repeating them.
+          # --max-minutes 300 stops the CLI at a unit boundary and marks the
+          # sync_run 'partial', which is a clean stop and exits 0.
+          npm run backfill-search-query -- \
+            --period-type WEEK \
+            --weeks "$TARGET_PERIODS" \
+            --region eu \
+            --marketplaces DE \
+            --top-n 75 \
+            --max-minutes 300 \
+            --skip-existing
+
+      - name: Report coverage after the pull
+        if: always() && steps.decide.outputs.run == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          node -e "
+          const pg = require('pg');
+          (async () => {
+            const c = new pg.Client({ connectionString: process.env.SUPABASE_DB_URL });
+            await c.connect();
+            const { rows } = await c.query(\`
+              SELECT count(DISTINCT period_start)::int AS periods,
+                     count(DISTINCT asin)::int         AS asins,
+                     count(*)::int                     AS rows
+                FROM brain.search_query_performance
+               WHERE marketplace_id = 'A1PA6795UKMFR9'
+                 AND period_type = 'WEEK'\`);
+            const r = rows[0];
+            const target = Number(process.env.TARGET_PERIODS || '5');
+            console.log(\`DE WEEK coverage now: \${r.periods}/\${target} period(s), \${r.asins} ASIN(s), \${r.rows} row(s)\`);
+            if (r.periods >= target) {
+              console.log('::notice::DE is complete. Delete .github/workflows/sqp-de-catchup.yml.');
+            }
+            await c.end();
+          })().catch(e => { console.error(e); process.exit(1); });
+          "
