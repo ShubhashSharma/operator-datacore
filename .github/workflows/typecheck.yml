@@ -1,4 +1,12 @@
-name: Typecheck
+name: Typecheck and unit tests
+
+# The unit-test step was added 2026-08-17. Until then `npm test` existed, had 306
+# passing tests, and ran nowhere: no workflow invoked it, so a broken pure
+# function reached main as easily as a working one. Tests that nothing runs are
+# documentation, and stale documentation at that.
+#
+# This job covers the pure functions only. The SQL, which is where the forecast's
+# real risk lives, is covered by migration-integrity.yml against a real Postgres.
 
 on:
   push:
@@ -21,3 +29,5 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run typecheck
+      - name: Unit tests
+        run: npm test
