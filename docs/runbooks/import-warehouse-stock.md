@@ -72,12 +72,18 @@ Their export ("Stock SKU Summary.csv") maps like this:
 | `Net` | `available_quantity` | `Qty` minus `Due Out`, so what is free to ship to FBA. |
 | `Due In` | `inbound_quantity` | |
 
-`Allocated` is deliberately ignored. It is only part of the commitment
-(`Due Out` = `Allocated` + `Assigned`), and reserving on `Allocated` alone
-overstated what was free to ship on 26 of the 96 lines in the 2026-08-19
-export. `Gross`, `Assigned`, `Order In`, `Order Out`, `Warehouse`, `Owner`,
-`Status`, `Unit`, `Stock Level` and the two `Group` columns are ignored and
-listed back to you on every run.
+`Allocated` is deliberately ignored. `Due Out` is the figure the 3PL's own
+arithmetic uses (`Net` = `Qty` minus `Due Out` held on all 96 lines of the
+2026-08-19 export), and `Allocated` is only a subset of it, usually
+`Due Out` = `Allocated` + `Assigned` on 92 of those 96 lines. Reserving on
+`Allocated` alone would have overstated what was free to ship on 26 lines.
+On the 4 lines where even the subset rule breaks, `Allocated` and `Assigned`
+both read 0 against several hundred units of `Due Out`, so `Allocated` would
+have claimed nothing was committed while stock was owed.
+
+`Gross`, `Assigned`, `Order In`, `Order Out`, `Warehouse`, `Owner`, `Status`,
+`Unit`, `Stock Level` and the two `Group` columns are ignored, and listed back
+to you on every run.
 
 Accepted header spellings live in `COLUMN_ALIASES` in
 `src/lib/warehouse/stock-sheet.ts`. If the 3PL renames a column the import

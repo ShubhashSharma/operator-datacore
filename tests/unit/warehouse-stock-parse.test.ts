@@ -166,8 +166,9 @@ describe('the layout the 3PL actually emits', () => {
   });
 
   it('leaves Allocated unmapped, because Due Out is the whole commitment', () => {
-    // Due Out = Allocated + Assigned. Reserving only Allocated would have
-    // overstated what was free to ship on 26 of the 96 lines in that export.
+    // Due Out is the whole commitment; Allocated is a subset of it. Reserving
+    // only Allocated would have overstated what was free to ship on 26 of the
+    // 96 lines in that export.
     const { unmappedHeaders } = mapHeaders(LP_HEADER.split(','));
     assert.ok(unmappedHeaders.includes('Allocated'));
     assert.ok(unmappedHeaders.includes('Assigned'));

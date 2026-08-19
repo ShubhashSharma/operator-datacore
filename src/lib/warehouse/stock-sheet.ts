@@ -123,11 +123,14 @@ export const COLUMN_ALIASES: Readonly<Record<string, CanonicalColumn>> = {
   reserved: 'reserved_quantity',
   qty_reserved: 'reserved_quantity',
   quantity_reserved: 'reserved_quantity',
-  // "Due Out" is the 3PL's total committed-out figure. Their "Allocated"
-  // column is only PART of it (Due Out = Allocated + Assigned, verified
-  // across the whole 2026-08-19 export), so "allocated" is deliberately NOT
-  // an alias: mapping it to reserved understated commitments on 26 of 96
-  // lines and would have overstated what was free to ship to FBA.
+  // "Due Out" is the 3PL's total committed-out figure, and it is the one
+  // their own arithmetic uses: Net = Qty - Due Out held on all 96 lines of
+  // the 2026-08-19 export. Their "Allocated" column is a subset of it,
+  // usually Due Out = Allocated + Assigned (92 of those 96 lines), so
+  // "allocated" is deliberately NOT an alias: it differed from Due Out on 26
+  // lines and would have overstated what was free to ship to FBA. The 4
+  // lines where even the subset rule breaks make the point hardest, reading
+  // Allocated 0 and Assigned 0 against several hundred units of Due Out.
   due_out: 'reserved_quantity',
   committed: 'reserved_quantity',
   committed_out: 'reserved_quantity',
