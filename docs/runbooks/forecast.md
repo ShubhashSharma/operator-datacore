@@ -1,4 +1,119 @@
-# Demand forecast — `data_lake_v1` (Phase 11)
+# Demand forecast
+
+Two models run nightly and write into the same `brain.demand_forecast` table
+under different `source` values. **`data_lake_v2` (migration 0079) is the current
+one.** `data_lake_v1` is kept running alongside it, unchanged, until the accuracy
+loop has enough closed months to show which is more accurate per market.
+`analytics.demand_forecast_current` prefers v2, then v1, then the manual
+spreadsheet.
+
+## `data_lake_v2` (migration 0079) — current
+
+Markets: `uk`, `usa`, **`de`**, `eu_rest` (FR + IT + ES pooled). Refreshed by
+pg_cron job `operator-datacore-forecast-v2` at **03:15 UTC**, or on demand:
+
+```sql
+SELECT * FROM brain.refresh_demand_forecast_v2();
+```
+
+The model is three signals multiplied, kept apart so each can be wrong on its own
+and be seen to be wrong:
+
+```
+units(sku, market, month M, horizon h)
+  =  level(sku, market)                                   -- deseasonalised 13-week velocity
+   *  days_in_month(M) * idx(market, brand, month_of(M))  -- seasonality, mean 1.0 over 12 months
+   *  g(market) ^ ((1 - 0.8^h) / (12 * (1 - 0.8)))        -- damped year-on-year trend
+```
+
+Why each piece, in one line each:
+
+- **Seasonality at market x brand, not per SKU.** DE moves 400-500 units a month
+  across 30-36 ASINs, so a per-SKU December cell would rest on two observations of
+  a number like 4. At brand level the shape is real.
+- **The level is deseasonalised first**, so a level measured in December is not
+  then multiplied by December again.
+- **The trend is damped.** This is the fix for the failure that motivated v2: UK
+  ran at -55% year on year and v1 held that factor flat for twelve months, forecasting
+  the full decline to continue for another year. Damped, the twelve-month
+  multiplier is 0.764, not 0.45. Because `g` is clamped to [0.5, 2.0] and the
+  exponent tops out at 0.388, the trend multiplier is bounded to [0.764, 1.309].
+- **Availability correction** stops a stocked-out month teaching the model that
+  demand was low. It reads `buy_box_percentage >= 0.5`, not
+  `analytics.sku_instock_rate_monthly`: that view is the right shape but returns
+  zero rows, because `brain.fba_ledger_summary_daily` has no writer.
+
+Two coverage rules that matter when reading the output:
+
+- A marketplace joins the seasonality index only with **24 or more complete
+  months** (a complete month has at least 27 captured days). Today that admits UK,
+  US, DE and FR, and excludes IT and ES: those two have rows only from mid-2025,
+  and pooling them lifts the `eu_rest` July index from 0.65 to 1.14, which is the
+  sync switch-on date wearing a seasonality costume. The rule dissolves itself in
+  mid-2028 with no edit.
+- **`eu_rest` is for revenue completeness, not for purchase orders.** IT and ES
+  moved 212 units between them across 27 months. `generate-pos` maps it, but treat
+  a per-SKU `eu_rest` number as weak.
+
+### Markets, and the one way to get this wrong
+
+`eu` is the manual spreadsheet's whole-EU pool. `de` + `eu_rest` is v2's split of
+that same territory. **They are two axes over the same ground, and summing across
+both counts Germany twice.** `analytics.demand_forecast_current` suppresses `eu`
+as soon as a v2 snapshot exists, so consumers reading the view are safe; anything
+reading `brain.demand_forecast` directly is not. Read the view.
+
+`ukw` (UK website / MFN) is a separate fulfilment stream and is never part of an
+FBA restock. v2 does not produce it, and the legacy rows still pass through.
+
+## Testing the forecast
+
+Four layers, because a forecast can fail in four different ways and only one of
+them raises an error.
+
+| Command | What it proves | Where it runs |
+|---|---|---|
+| `npm test` | The pure functions: market mapping, override CSV parsing and precedence | Anywhere, no database |
+| `npm run test:model` | **The arithmetic.** Seeds controlled inputs, runs the model, asserts exact values | A throwaway Postgres |
+| `npm run test:invariants` | **The structure.** Properties that must hold whatever the data says | Production, read-only |
+| `npm run test:backtest` | **Whether to believe it.** Scores the model against a quarter we know the answer to | A throwaway copy of the lake |
+
+Set up a local database for the middle two:
+
+```bash
+export LC_ALL=C   # macOS: without this the postmaster refuses to start
+initdb -D /tmp/pgt/data -U postgres --auth=trust
+pg_ctl -D /tmp/pgt/data -o "-p 5464 -k /tmp/pgt" -l /tmp/pgt/log start
+createdb -h localhost -p 5464 -U postgres lake
+npm run test:db:bootstrap -- postgresql://postgres@localhost:5464/lake
+```
+
+`tests/bootstrap-test-db.mjs` applies every migration from 0001, shimming pg_cron
+and pg_net (Supabase ships them, stock Postgres does not). The shim reproduces
+pg_cron's duplicate-jobname error deliberately, so a non-re-runnable migration
+still fails here rather than passing locally and failing on the real image.
+
+### The backtest is the one to run before a big buy
+
+`npm run test:backtest -- --source <url>` hides the last year of the lake, shifts
+what remains forward so the truncated data ends today, re-runs the model, and
+compares its Q4 forecast to what actually happened. The holdout is in whole years
+so month-of-year alignment survives, which the seasonality depends on.
+
+Run it before sizing a seasonal order. It answers the only question that matters
+about a forecast, which is not "does it compute" but "how wrong has this been on
+data we can check".
+
+The first run, on 2026-08-17, found that a 12-month holdout leaves too little
+history to clear the 24-complete-month gate, so every seasonal cell fell to the
+`flat` tier. A flat tier is an index of 1.0, which is to say no seasonality at
+all, and Q4 came out 30% to 48% light. Production is not in that state today
+(26 months), but a newly launched brand or market is, and it would under-buy its
+first Christmas without anything erroring. **Check the tier before trusting a
+seasonal number**: `analytics.forecast_seasonal_index.tier`, or `confidence` on
+the published view.
+
+## `data_lake_v1` (Phase 11) — superseded, still running
 
 The first data-lake-driven demand forecast. Replaces (over time) the interim
 manual spreadsheet (`source='operator_tool'`) with a baseline forecast computed

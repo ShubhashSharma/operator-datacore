@@ -102,3 +102,28 @@ jobs:
 
       - name: Diff built schema against the committed prod snapshot
         run: npm run schema-fingerprint -- --compare supabase/schema-snapshot.json
+
+      # The forecast model (0079) is several hundred lines of window functions and
+      # gated CTEs, and its failure mode is not an error, it is a plausible number
+      # that is wrong. Applying cleanly, which the steps above prove, says nothing
+      # about whether the arithmetic is right.
+      #
+      # These tests seed controlled inputs, run brain.refresh_demand_forecast_v2()
+      # and assert exact values: twelve flat months with a December index of 3.0
+      # must forecast December at 3x June, not 9x. They run here, on this job's
+      # throwaway container, because that is the only place in CI with a real
+      # Postgres carrying pg_cron. Every test rolls back, so the container is
+      # left exactly as the schema-diff step found it.
+      - name: SQL model tests
+        env:
+          FORECAST_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: npm run test:model
+
+      # Invariants that must hold whatever the data says. Against this container
+      # the lake is empty, so the data-dependent checks are vacuous and only the
+      # structural ones bite. That is still worth running: it is what catches a
+      # later migration dropping the cron job or widening a constraint. The same
+      # file is run against production after `npm run migrate`, where all of it
+      # bites. See tests/sql/forecast_invariants.sql.
+      - name: Forecast invariants (structural)
+        run: psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f tests/sql/forecast_invariants.sql

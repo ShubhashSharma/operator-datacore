@@ -71,6 +71,7 @@
     "import-fba-fees": "tsx src/cli/import-fba-fees.ts",
     "import-purchase-orders": "tsx src/cli/import-purchase-orders.ts",
     "import-forecast": "tsx src/cli/import-forecast.ts",
+    "import-forecast-override": "tsx src/cli/import-forecast-override.ts",
     "cashflow-sync": "tsx src/cli/cashflow-sync.ts",
     "import-ads-console": "tsx src/cli/import-ads-console.ts",
     "import-ads-entity-names": "tsx src/cli/import-ads-entity-names.ts",
@@ -84,7 +85,11 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src/ --ext .ts",
-    "test": "node --import tsx --test tests/unit/**/*.test.ts"
+    "test": "node --import tsx --test tests/unit/*.test.ts",
+    "test:db:bootstrap": "node tests/bootstrap-test-db.mjs",
+    "test:model": "node --import tsx --test tests/model/*.test.ts",
+    "test:backtest": "node tests/backtest-forecast.mjs",
+    "test:invariants": "psql \"$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -f tests/sql/forecast_invariants.sql"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

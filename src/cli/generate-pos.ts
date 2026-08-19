@@ -46,9 +46,22 @@ const UK_EU_COUNTRIES = new Set(['GB', 'DE', 'FR', 'IT', 'ES', 'NL', 'SE', 'PL',
 const NA_COUNTRIES = new Set(['US', 'CA', 'MX']);
 
 // Forecast market -> demand region. 'ukw' (UK website / MFN) is informational
-// only — its fulfilment route is unresolved, so it is not in the reorder gap.
+// only, its fulfilment route is unresolved, so it is not in the reorder gap.
+//
+// A market mapped to null is KNOWN and deliberately excluded. A market missing
+// from this map entirely is an error, and is treated as one below. Until
+// 2026-08-17 the two cases were indistinguishable: both were falsy, both fell
+// through, and the row vanished. That is how 'de' would have arrived, and the
+// symptom is not an error but a quiet under-order, because a SKU whose only
+// forecast rows were dropped reads as "no forecast" and falls back to flat
+// 30-day velocity.
+//
+// 'eu' is the manual spreadsheet's whole-EU pool. 'de' and 'eu_rest' are the v2
+// model's split of the same territory (migration 0079). All three map to uk_eu,
+// and they never coexist: analytics.demand_forecast_current suppresses 'eu' as
+// soon as a v2 snapshot exists, so Germany cannot be counted twice.
 const FORECAST_REGION: Record<string, 'uk_eu' | 'na' | null> = {
-  uk: 'uk_eu', eu: 'uk_eu', usa: 'na', ukw: null,
+  uk: 'uk_eu', eu: 'uk_eu', de: 'uk_eu', eu_rest: 'uk_eu', usa: 'na', ukw: null,
 };
 
 const TREND_UP = 1.2;     // 7d run-rate / 30d run-rate thresholds
@@ -279,12 +292,31 @@ async function main(): Promise<void> {
       region: Map<'uk_eu' | 'na', Map<string, number>>; ukw: Map<string, number>;
       snapshot: string;
     }>();
+    // An unknown market is a hard stop, not a skipped row. Dropping one is
+    // invisible in the output and shows up only as an under-order weeks later.
+    const unknownMarkets = new Set(
+      forecast.map((f) => f.market).filter((m) => !(m in FORECAST_REGION)),
+    );
+    if (unknownMarkets.size > 0) {
+      throw new Error(
+        `analytics.demand_forecast_current carries market(s) this CLI does not know: `
+        + `${[...unknownMarkets].sort().join(', ')}. Add them to FORECAST_REGION (mapping to `
+        + `'uk_eu' or 'na' if they carry FBA stock, or to null if they are informational `
+        + `like 'ukw'). Refusing to generate POs against a forecast it can only partly read.`,
+      );
+    }
+
     for (const f of forecast) {
       const region = FORECAST_REGION[f.market];
       let e = fcByEan.get(f.ean);
       if (!e) {
         e = { region: new Map(), ukw: new Map(), snapshot: f.snapshot_date };
         fcByEan.set(f.ean, e);
+      } else if (f.snapshot_date > e.snapshot) {
+        // The view can serve one EAN from more than one source, and the sources
+        // carry different snapshot dates. Report the newest rather than whichever
+        // row happened to arrive first, so "forecast as at" is not arbitrary.
+        e.snapshot = f.snapshot_date;
       }
       if (region) {
         const rm = e.region.get(region) ?? new Map<string, number>();
@@ -340,7 +372,7 @@ async function main(): Promise<void> {
         ? Math.round(weeksOverride * 7)
         : leadTime + SAFETY_DAYS + CYCLE_DAYS;
 
-      // Demand — forecast if the SKU has any uk/eu/usa rows, else flat velocity.
+      // Demand: forecast if the SKU has any uk/eu/de/eu_rest/usa rows, else flat velocity.
       const fc = fcByEan.get(t.ean);
       const hasForecast = !!fc && (fc.region.get('uk_eu')?.size || fc.region.get('na')?.size);
       let demandUkEu = 0, demandNa = 0, ukwDemand = 0;
