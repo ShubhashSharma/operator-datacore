@@ -85,9 +85,9 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src/ --ext .ts",
-    "test": "node --import tsx --test \"tests/unit/**/*.test.ts\"",
+    "test": "node --import tsx --test tests/unit/*.test.ts",
     "test:db:bootstrap": "node tests/bootstrap-test-db.mjs",
-    "test:model": "node --import tsx --test \"tests/model/**/*.test.ts\"",
+    "test:model": "node --import tsx --test tests/model/*.test.ts",
     "test:backtest": "node tests/backtest-forecast.mjs",
     "test:invariants": "psql \"$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -f tests/sql/forecast_invariants.sql"
   },
