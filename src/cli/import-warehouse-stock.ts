@@ -10,15 +10,28 @@
 // treats a snapshot older than 7 days as modelled rather than measured.
 //
 // Usage:
+//   npm run import-warehouse-stock                      # fetches from Drive
+//   npm run import-warehouse-stock -- --dry-run
+//   npm run import-warehouse-stock -- --drive-file-id 1hcCadK...
 //   npm run import-warehouse-stock -- --csv /path/to/stock.csv
-//   npm run import-warehouse-stock -- --csv /path/to/stock.csv --dry-run
 //   npm run import-warehouse-stock -- --csv stock.csv --snapshot-date 2026-08-04
 //   npm run import-warehouse-stock -- --csv stock.csv --warehouse-code lemonpath_uk
 //
-// There is no Google Sheets connector here on purpose (operator decision,
-// 2026-08-08): the runbook docs/runbooks/connect-google-drive.md describes
-// code that was never written, and there is no googleapis dependency. The
-// operator exports the sheet to CSV and passes the path.
+// Source: the 3PL's stock export in Google Drive, fetched by file ID
+// (WAREHOUSE_STOCK_DRIVE_FILE_ID in .env, or --drive-file-id). This reverses
+// the 2026-08-08 decision to keep the importer file-only: that stood while
+// there was no Drive code at all, and re-exporting the sheet by hand every
+// week was the step that actually got skipped. --csv still works unchanged
+// for a one-off or an offline re-run.
+//
+// The fetch is one files.get against a known ID (src/lib/google/drive.ts),
+// NOT the whole-drive change-feed connector sketched in
+// docs/runbooks/connect-google-drive.md, which remains unbuilt.
+//
+// The snapshot date defaults to the Drive file's own modifiedTime, not today:
+// the sheet is the record of when the 3PL counted, and dating a Tuesday
+// import "today" quietly makes a stale count look fresh to the weekly
+// planner, which treats anything older than 7 days as modelled.
 //
 // The column layout is pinned in src/lib/warehouse/stock-sheet.ts, with an
 // alias table so the 3PL's own header spellings work. Layout drift refuses
@@ -35,6 +48,16 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { getPgClient } from '../lib/supabase.js';
 import { withSyncRun } from '../lib/sync-run.js';
+import { loadEnv } from '../lib/env.js';
+import {
+  getAccessToken,
+  getFileMetadata,
+  downloadFileAsCsv,
+  isReadableAsCsv,
+  ageInDays,
+  modifiedDateIso,
+  DriveError,
+} from '../lib/google/drive.js';
 import {
   parseStockSheet,
   StockSheetLayoutError,
@@ -43,6 +66,12 @@ import {
 } from '../lib/warehouse/stock-sheet.js';
 
 const DEFAULT_WAREHOUSE_CODE = 'lemonpath_uk';
+
+/**
+ * How old the 3PL's count may be before the import warns. Matches the weekly
+ * cadence: past this, the restock planner is modelling rather than measuring.
+ */
+const STALE_AFTER_DAYS = 7;
 
 interface SkuMasterEntry {
   asin: string | null;
@@ -57,6 +86,7 @@ async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       'csv': { type: 'string' },
+      'drive-file-id': { type: 'string' },
       'snapshot-date': { type: 'string' },
       'warehouse-code': { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
@@ -71,16 +101,81 @@ async function main(): Promise<void> {
   const dryRun = !!values['dry-run'];
   const assumeAllAvailable = !!values['assume-all-available'];
   const warehouseCode = values['warehouse-code'] ?? DEFAULT_WAREHOUSE_CODE;
-  const snapshotDate = values['snapshot-date'] ?? todayIso();
 
-  if (!csvPath) {
-    console.error('Error: pass --csv /path/to/stock.csv (the 3PL stock export).');
+  const env = loadEnv();
+  const driveFileId = values['drive-file-id'] ?? env.WAREHOUSE_STOCK_DRIVE_FILE_ID;
+
+  if (csvPath && values['drive-file-id']) {
+    console.error('Error: pass either --csv or --drive-file-id, not both.');
     process.exit(1);
   }
-  if (!existsSync(csvPath)) {
-    console.error(`Error: stock CSV not found at ${csvPath}`);
+  if (!csvPath && !driveFileId) {
+    console.error(
+      'Error: no stock sheet to import.\n' +
+      '  Set WAREHOUSE_STOCK_DRIVE_FILE_ID in .env (the 3PL export in Drive), or\n' +
+      '  pass --drive-file-id <id>, or --csv /path/to/stock.csv for an offline run.',
+    );
     process.exit(1);
   }
+
+  // ---- Resolve the sheet, from Drive or from disk. ------------------------
+  // Both paths produce the same two things: CSV text, and a source label that
+  // says exactly which file the numbers came from.
+  let csvText: string;
+  let sourceFile: string;
+  let sourceDescription: string;
+  let defaultSnapshotDate = todayIso();
+  const sourceWarnings: string[] = [];
+
+  if (csvPath) {
+    if (!existsSync(csvPath)) {
+      console.error(`Error: stock CSV not found at ${csvPath}`);
+      process.exit(1);
+    }
+    csvText = readFileSync(csvPath, 'utf8');
+    sourceFile = path.basename(csvPath);
+    sourceDescription = csvPath;
+  } else {
+    try {
+      const accessToken = await getAccessToken();
+      const meta = await getFileMetadata(driveFileId!, accessToken);
+
+      if (!isReadableAsCsv(meta.mimeType)) {
+        console.error(
+          `Error: Drive file "${meta.name}" is ${meta.mimeType}, which cannot be read as rows.\n` +
+          '  Point WAREHOUSE_STOCK_DRIVE_FILE_ID at a CSV or a Google Sheet. An .xlsx in\n' +
+          '  Drive is not readable here. Re-save it as either of those.',
+        );
+        process.exit(1);
+      }
+
+      csvText = await downloadFileAsCsv(driveFileId!, accessToken, meta.mimeType);
+
+      // The file's own last-edit time is the count date. Far better than
+      // "today", which would date a week-old count as fresh.
+      defaultSnapshotDate = modifiedDateIso(meta.modifiedTime);
+      const age = ageInDays(meta.modifiedTime);
+      if (Number.isFinite(age) && age > STALE_AFTER_DAYS) {
+        sourceWarnings.push(
+          `Drive file "${meta.name}" was last modified ${age} days ago ` +
+          `(${meta.modifiedTime}). The 3PL counts weekly, so this stock is stale: ` +
+          'the restock plan built on it is modelled, not measured.',
+        );
+      }
+
+      sourceFile = `${meta.name} (drive:${meta.id} @ ${meta.modifiedTime})`;
+      sourceDescription = `Google Drive: ${meta.name} [${meta.id}], modified ${meta.modifiedTime}`;
+    } catch (err) {
+      if (err instanceof DriveError) {
+        console.error(err.message);
+        process.exit(1);
+      }
+      throw err;
+    }
+  }
+
+  const snapshotDate = values['snapshot-date'] ?? defaultSnapshotDate;
+
   if (!/^\d{4}-\d{2}-\d{2}$/.test(snapshotDate)) {
     console.error(`Error: --snapshot-date must be YYYY-MM-DD. Got "${snapshotDate}".`);
     process.exit(1);
@@ -90,11 +185,9 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const sourceFile = path.basename(csvPath);
-
   console.log('operator-datacore — import warehouse stock');
   console.log('-------------------------------------------');
-  console.log(`  CSV:            ${csvPath}`);
+  console.log(`  Source:         ${sourceDescription}`);
   console.log(`  Warehouse:      ${warehouseCode}`);
   console.log(`  Snapshot date:  ${snapshotDate}`);
   console.log(`  Dry-run:        ${dryRun}`);
@@ -103,7 +196,7 @@ async function main(): Promise<void> {
   // ---- Parse and validate, entirely before any database contact. -----------
   let parsed: ParseResult;
   try {
-    parsed = parseStockSheet(readFileSync(csvPath, 'utf8'), { assumeAllAvailable });
+    parsed = parseStockSheet(csvText, { assumeAllAvailable });
   } catch (err) {
     if (err instanceof StockSheetLayoutError) {
       console.error(err.message);
@@ -113,6 +206,10 @@ async function main(): Promise<void> {
   }
 
   const { rows, errors, warnings, mapping, unmappedHeaders } = parsed;
+
+  // Staleness is about the run, not any one row, so it leads the warnings and
+  // lands in meta.sync_log alongside them.
+  warnings.unshift(...sourceWarnings);
 
   console.log('Column mapping:');
   for (const [col, idx] of Object.entries(mapping)) {

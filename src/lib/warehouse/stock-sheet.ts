@@ -51,6 +51,14 @@ export const COLUMN_ALIASES: Readonly<Record<string, CanonicalColumn>> = {
   product_ean: 'ean',
   item_barcode: 'ean',
   gtin: 'ean',
+  // "Product" is the 3PL's item code, not a name: their export pairs it with
+  // a separate "Description" column that holds the name. Every spelling that
+  // means "name" is already covered under product_name below, so a sheet that
+  // puts a name in "Product" AND carries a barcode column now trips the
+  // collision check rather than mapping quietly to the wrong target.
+  product: 'ean',
+  product_code: 'ean',
+  item_code: 'ean',
 
   // asin
   asin: 'asin',
@@ -67,7 +75,6 @@ export const COLUMN_ALIASES: Readonly<Record<string, CanonicalColumn>> = {
 
   // product_name
   product_name: 'product_name',
-  product: 'product_name',
   product_description: 'product_name',
   description: 'product_name',
   item_name: 'product_name',
@@ -102,6 +109,13 @@ export const COLUMN_ALIASES: Readonly<Record<string, CanonicalColumn>> = {
   unallocated_stock: 'available_quantity',
   sellable: 'available_quantity',
   sellable_quantity: 'available_quantity',
+  // The 3PL's "Net" column is on-hand minus everything committed out, i.e.
+  // exactly what is free to ship to FBA. It goes negative when more is
+  // committed than is physically held; parseStockSheet floors that at 0.
+  net: 'available_quantity',
+  net_qty: 'available_quantity',
+  net_stock: 'available_quantity',
+  net_quantity: 'available_quantity',
 
   // reserved_quantity
   reserved_quantity: 'reserved_quantity',
@@ -109,9 +123,14 @@ export const COLUMN_ALIASES: Readonly<Record<string, CanonicalColumn>> = {
   reserved: 'reserved_quantity',
   qty_reserved: 'reserved_quantity',
   quantity_reserved: 'reserved_quantity',
-  allocated: 'reserved_quantity',
-  allocated_stock: 'reserved_quantity',
-  allocated_quantity: 'reserved_quantity',
+  // "Due Out" is the 3PL's total committed-out figure. Their "Allocated"
+  // column is only PART of it (Due Out = Allocated + Assigned, verified
+  // across the whole 2026-08-19 export), so "allocated" is deliberately NOT
+  // an alias: mapping it to reserved understated commitments on 26 of 96
+  // lines and would have overstated what was free to ship to FBA.
+  due_out: 'reserved_quantity',
+  committed: 'reserved_quantity',
+  committed_out: 'reserved_quantity',
   picked: 'reserved_quantity',
 
   // inbound_quantity
@@ -315,6 +334,8 @@ export function parseStockSheet(content: string, opts: ParseOptions = {}): Parse
   const warnings: string[] = [];
   const rows: WarehouseStockRow[] = [];
   const seenEans = new Map<string, number>();
+  /** Non-barcode item codes (packaging, consumables), reported in one warning. */
+  const skippedNonBarcode: string[] = [];
 
   const hasAvailable = mapping.available_quantity !== undefined;
   const hasReserved = mapping.reserved_quantity !== undefined;
@@ -352,8 +373,20 @@ export function parseStockSheet(content: string, opts: ParseOptions = {}): Parse
       errors.push(`line ${line}: missing ean`);
       return;
     }
-    if (!/^\d{8,14}$/.test(ean)) {
-      errors.push(`line ${line}: ean "${ean}" is not 8 to 14 digits`);
+    if (!/^\d+$/.test(ean)) {
+      // Not a barcode at all. The 3PL counts packaging and loose components
+      // (cartons, bubblewrap, labels) on the same sheet under codes like
+      // "14X14X14" or "RUTHERF-LABEL". They are real stock but they are not
+      // sellable units, they have no ASIN, and brain.warehouse_inventory_snapshot
+      // keys on ean, so they are skipped, and named, rather than forced into
+      // an ean column where they would pollute inventory analytics.
+      skippedNonBarcode.push(`line ${line}: "${ean}"`);
+      return;
+    }
+    if (ean.length < 8 || ean.length > 14) {
+      // All digits but the wrong length is a mistyped barcode, not a
+      // packaging code. That still refuses the import.
+      errors.push(`line ${line}: ean "${ean}" is all digits but ${ean.length} long, not 8 to 14`);
       return;
     }
     const priorLine = seenEans.get(ean);
@@ -376,6 +409,18 @@ export function parseStockSheet(content: string, opts: ParseOptions = {}): Parse
       }
       if (parsed === undefined) continue;
       if (parsed < 0) {
+        if (col === 'available_quantity') {
+          // A negative free-stock figure is the 3PL saying more units are
+          // committed out than are physically on the shelf. That is a real
+          // state, not a corrupt cell, so it floors at zero (nothing is
+          // shippable) and is reported rather than refusing the import.
+          warnings.push(
+            `line ${line} (ean ${ean}): available is ${parsed}, so ${Math.abs(parsed)} unit(s) ` +
+            'are committed out beyond what is on hand. Recorded as 0 available.',
+          );
+          quantities[col] = 0;
+          continue;
+        }
         errors.push(`line ${line} (ean ${ean}): ${col} is ${parsed}, quantities cannot be negative`);
         quantityBad = true;
         continue;
@@ -406,10 +451,13 @@ export function parseStockSheet(content: string, opts: ParseOptions = {}): Parse
       return;
     }
     if (hasAvailable && hasReserved && available + reserved !== onHand) {
+      const gap = onHand - available - reserved;
       warnings.push(
         `line ${line} (ean ${ean}): available ${available} + reserved ${reserved} ` +
-        `does not equal on_hand ${onHand} (difference ${onHand - available - reserved} ` +
-        'units, likely quarantine or damages at the 3PL)',
+        `does not equal on_hand ${onHand} (difference ${gap} units, ` +
+        (gap > 0
+          ? 'likely quarantine or damages at the 3PL)'
+          : 'more is committed out than is on hand)'),
       );
     }
 
@@ -426,8 +474,21 @@ export function parseStockSheet(content: string, opts: ParseOptions = {}): Parse
     });
   });
 
+  if (skippedNonBarcode.length > 0) {
+    warnings.push(
+      `Skipped ${skippedNonBarcode.length} line(s) whose item code is not a barcode ` +
+      '(3PL packaging and consumables, which carry no ASIN and are not sellable units): ' +
+      skippedNonBarcode.slice(0, 10).join(', ') +
+      (skippedNonBarcode.length > 10 ? ` and ${skippedNonBarcode.length - 10} more` : ''),
+    );
+  }
+
   if (rows.length === 0 && errors.length === 0) {
-    errors.push('Stock sheet has a valid header but no data rows.');
+    errors.push(
+      skippedNonBarcode.length > 0
+        ? `Stock sheet has ${skippedNonBarcode.length} data row(s) but none carry a barcode.`
+        : 'Stock sheet has a valid header but no data rows.',
+    );
   }
 
   return { rows, errors, warnings, mapping, unmappedHeaders };

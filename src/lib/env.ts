@@ -134,6 +134,9 @@ const Schema = z.object({
   GOOGLE_OAUTH_CLIENT_SECRET: z.string().optional(),
   GOOGLE_OAUTH_REFRESH_TOKEN: z.string().optional(),
   GOOGLE_DRIVE_FOLDER_IDS: z.string().optional(),
+  // Drive file ID of the 3PL's weekly stock export, read by
+  // import-warehouse-stock. Optional: --csv still imports a local file.
+  WAREHOUSE_STOCK_DRIVE_FILE_ID: z.string().optional(),
 });
 
 export type Env = z.infer<typeof Schema>;
