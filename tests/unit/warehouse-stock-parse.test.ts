@@ -129,7 +129,7 @@ describe('mapHeaders — the pinned contract', () => {
   it('accepts the 3PL spellings via the alias table', () => {
     const { mapping } = mapHeaders([
       'EAN Barcode', 'Amazon ASIN', 'Client SKU', 'Item Description',
-      'Qty On Hand', 'Free Stock', 'Allocated', 'Due In',
+      'Qty On Hand', 'Free Stock', 'Due Out', 'Due In',
     ]);
     assert.equal(mapping.ean, 0);
     assert.equal(mapping.asin, 1);
@@ -144,6 +144,68 @@ describe('mapHeaders — the pinned contract', () => {
   it('reports headers it does not recognise instead of guessing', () => {
     const { unmappedHeaders } = mapHeaders(['ean', 'on_hand_quantity', 'available', 'Bin Location', 'Last Counted']);
     assert.deepEqual(unmappedHeaders, ['Bin Location', 'Last Counted']);
+  });
+});
+
+describe('the layout the 3PL actually emits', () => {
+  // Verbatim header and rows from Stock SKU Summary.csv (Drive, 2026-08-19).
+  // Pinned here because this is the sheet the weekly import reads unattended:
+  // if their export drifts, this test is what says so.
+  const LP_HEADER =
+    'Product,Description,Warehouse,Owner,Status,Qty,Unit,Allocated,Assigned,' +
+    'Order In,Due In,Order Out,Due Out,Gross,Net,Stock Level,Group 1,Group 2';
+
+  it('maps Product to ean and Description to product_name', () => {
+    const { mapping } = mapHeaders(LP_HEADER.split(','));
+    assert.equal(mapping.ean, 0);
+    assert.equal(mapping.product_name, 1);
+    assert.equal(mapping.on_hand_quantity, 5);
+    assert.equal(mapping.inbound_quantity, 10);
+    assert.equal(mapping.reserved_quantity, 12);
+    assert.equal(mapping.available_quantity, 14);
+  });
+
+  it('leaves Allocated unmapped, because Due Out is the whole commitment', () => {
+    // Due Out is the whole commitment; Allocated is a subset of it. Reserving
+    // only Allocated would have overstated what was free to ship on 26 of the
+    // 96 lines in that export.
+    const { unmappedHeaders } = mapHeaders(LP_HEADER.split(','));
+    assert.ok(unmappedHeaders.includes('Allocated'));
+    assert.ok(unmappedHeaders.includes('Assigned'));
+    assert.ok(unmappedHeaders.includes('Gross'));
+  });
+
+  it('reads a real line so available + reserved reconciles to on hand', () => {
+    // 5060784490072: Qty 673, Allocated 120, Assigned 72, Due In 2976,
+    // Due Out 192, Gross 3457, Net 481.
+    const res = parseStockSheet(sheet(
+      LP_HEADER,
+      '5060784490072,Loaf Tin,LP,RUTHERF,Good,673,EA,120,72,0,2976,0,192,3457,481,Within Range,BAKEWARE,',
+    ));
+    assert.deepEqual(res.errors, []);
+    const r = res.rows[0]!;
+    assert.equal(r.on_hand_quantity, 673);
+    assert.equal(r.reserved_quantity, 192);
+    assert.equal(r.available_quantity, 481);
+    assert.equal(r.inbound_quantity, 2976);
+    assert.equal(r.available_quantity + r.reserved_quantity, r.on_hand_quantity);
+    assert.equal(r.product_name, 'Loaf Tin');
+    // Reconciles exactly, so the quarantine warning must stay quiet.
+    assert.ok(!res.warnings.some((w) => /does not equal on_hand/.test(w)));
+  });
+
+  it('floors a negative Net at zero and says how far oversold it is', () => {
+    // 5060784490355: nothing on hand, 428 already committed out.
+    const res = parseStockSheet(sheet(
+      LP_HEADER,
+      '5060784490355,Cake Tin,LP,RUTHERF,Good,0,EA,0,0,0,30,0,428,-398,-428,Low,BAKEWARE,',
+    ));
+    assert.deepEqual(res.errors, []);
+    const r = res.rows[0]!;
+    assert.equal(r.available_quantity, 0);
+    assert.equal(r.on_hand_quantity, 0);
+    assert.equal(r.inbound_quantity, 30);
+    assert.ok(res.warnings.some((w) => /428 unit\(s\) are committed out beyond what is on hand/.test(w)));
   });
 });
 
@@ -202,7 +264,7 @@ describe('parseStockSheet — quantity arithmetic', () => {
 
   it('derives available = on_hand - reserved when the sheet has no available column', () => {
     const res = parseStockSheet(sheet(
-      'Barcode,Total Stock,Allocated',
+      'Barcode,Total Stock,Due Out',
       '3289490003303,12,5',
     ));
     assert.deepEqual(res.errors, []);
@@ -256,16 +318,42 @@ describe('parseStockSheet — row-level refusals', () => {
     const res = parseStockSheet(sheet(
       CANONICAL_HEADER,
       ',B01,SKU1,Thing One,4,0,4,0',
-      'not-a-barcode,B02,SKU2,Thing Two,4,0,4,0',
+      '12345,B02,SKU2,Thing Two,4,0,4,0',
       '5014765110831,B03,SKU3,Thing Three,twelve,0,0,0',
       '5014765111852,B04,SKU4,Thing Four,-6,0,0,0',
     ));
     assert.equal(res.rows.length, 0);
     assert.equal(res.errors.length, 4);
     assert.match(res.errors[0]!, /line 2: missing ean/);
-    assert.match(res.errors[1]!, /line 3: ean "not-a-barcode" is not 8 to 14 digits/);
+    assert.match(res.errors[1]!, /line 3: ean "12345" is all digits but 5 long, not 8 to 14/);
     assert.match(res.errors[2]!, /line 4 .*on_hand_quantity "twelve" is not a whole number/);
     assert.match(res.errors[3]!, /line 5 .*cannot be negative/);
+  });
+
+  it('skips a non-barcode item code instead of refusing the whole import', () => {
+    // The 3PL counts packaging on the same sheet: cartons, bubblewrap, labels.
+    // Real stock, but not sellable units and not barcodes, so they are named
+    // and dropped rather than taking the sellable lines down with them.
+    const res = parseStockSheet(sheet(
+      CANONICAL_HEADER,
+      '14X14X14,,,14x14x14 CARTON,59,59,0,0',
+      'RUTHERF-LABEL,,,Labels,0,0,477,0',
+      '5014765110831,B03,SKU3,Thing Three,12,12,0,0',
+    ));
+    assert.deepEqual(res.errors, []);
+    assert.equal(res.rows.length, 1);
+    assert.equal(res.rows[0]!.ean, '5014765110831');
+    assert.ok(res.warnings.some((w) => /Skipped 2 line\(s\) whose item code is not a barcode/.test(w)));
+    assert.ok(res.warnings.some((w) => /14X14X14/.test(w)));
+  });
+
+  it('refuses a sheet whose every row is packaging, rather than reporting success', () => {
+    const res = parseStockSheet(sheet(
+      CANONICAL_HEADER,
+      '14X14X14,,,14x14x14 CARTON,59,59,0,0',
+    ));
+    assert.equal(res.rows.length, 0);
+    assert.match(res.errors[0]!, /1 data row\(s\) but none carry a barcode/);
   });
 
   it('refuses a duplicate ean, naming both lines', () => {

@@ -2,6 +2,13 @@
 
 Google Drive schemas are scaffolded in v1 ([`brain.gdrive_*`](../../supabase/migrations/0006_brain_google_drive.sql)) but the connector is inert. This runbook activates it.
 
+> **Already using Drive, without this connector.** Steps 1 and 2 below (OAuth
+> client, refresh token) are done, and the 3PL stock import reads one known
+> file straight from Drive via `src/lib/google/drive.ts`. See
+> [import-warehouse-stock.md](./import-warehouse-stock.md). That is a single
+> `files.get` against a file ID, not the whole-drive sync described here.
+> Step 3 onwards, the change-feed into `brain.gdrive_files`, is still unbuilt.
+
 ---
 
 ## Why bother
